@@ -1,0 +1,160 @@
+{
+  "messages": {
+    "continue": "продолжить",
+    "new game": "новая игра",
+    "settings": "настройки",
+    "credits": "титры",
+    "physical OST": "CD OST",
+    "exit": "выход",
+    "< back": "< назад",
+    "volume": "громкость",
+    "post processing (f8)": "постобработка (f8)",
+    "language": "язык",
+    "english": "english",
+    "русский": "русский",
+    "loading": "загрузка",
+    "map": "карта",
+    "press M to open the map": "нажмите M, чтобы открыть карту",
+    "press rmb to show directions": "зажмите ПКМ, чтобы увидеть направления",
+    "epilepsy warning": "внимание",
+    "this game contains flashing lights and rapidly changing visual patterns\n\nif you have epilepsy, or are sensitive to flashing lights, please do not play it": "в этой игре есть яркие вспышки света и быстро сменяющиеся узоры\n\nесли вы страдаете от эпилепсии, пожалуйста, не играйте",
+    "special thanks to Riley W from Empyrean for the incredible physical artwork and release of the OST on CD. if it wasn’t for you, this game wouldn't exist.": "огромное спасибо Riley W из Empyrean Records за издание саундтрека на дисках и его крутейшее оформление. Райли, без тебя Анторры бы не было.",
+    "special thanks to ln404 and Oleg from Callback for publishing Untorra and helping to bring it to its final state. you guys made this game way better.": "огромное спасибо ln404 и Олегу из Callback за издание Анторры и помощь в доведении её до ума. с вами игра стала намного лучше.",
+    "special thanks to Libby for help with translation and inspiration.": "огромное спасибо Любе за помощь с переводом и вдохновение.",
+    "????who are you????": "????кто ты????",
+    "WHO ARE YOU": "КТО ТЫ",
+    "?who are you": "?кто ты",
+    "who are you??": "кто ты??",
+    "???who are you": "???кто ты",
+    "name yourself": "назовись",
+    "Name yourself": "Назовись",
+    "Up to {count} characters. Press Enter to continue.": "Не более {count} символов. Нажми Enter, чтобы продолжить.",
+    "??have you come to": "??ты пришел",
+    "have you come to": "ты пришел",
+    "UNTORRA": "АНТОРРУ",
+    "take <span style=\"color:#fff\">UNTORRA</span> FROM ME?": "забрать МОЮ <span style=\"color:#fff\">АНТОРРУ</span>?",
+    "MY UNTORRA??": "МОЮ АНТОРРУ??",
+    "!!!it’s MINE!!!!!!": "!!!она МОЯ!!!!!!",
+    "leave": "уйти",
+    "NO": "НЕТ",
+    "YES": "ДА",
+    "the keeper is dead": "хранитель мёртв",
+    "you are the one now": "новый – ты",
+    "enjoy the eternity": "наслаждайся вечностью",
+    "enjoy UNTORRA": "наслаждайся анторрой",
+    "he’s no longer a threat": "он больше не угроза",
+    "WHO ARE YOU?": "КТО ТЫ?",
+    "my name is {name}": "меня зовут {name}",
+    "have you come to <span style=\"color:#f00\">TAKE UNTORRA FROM ME?</span>": "ты пришел <span style=\"color:#f00\">забрать МОЮ АНТОРРУ?</span>",
+    "no": "нет",
+    "yes": "да",
+    "KILL HIM": "УБИТЬ ЕГО",
+    "LET HIM GO": "ОТПУСТИТЬ",
+    "you are no longer a keeper": "ты больше не хранитель",
+    "the keeper let you go": "хранитель отпустил тебя",
+    "as a blessing\nor out of centuries-old loneliness,\nhe told you his name": "может, измучившись от многовекового\nодиночества, а может, благословляя тебя,\nон назвал тебе своё имя",
+    "the keeper didn’t let you go": "хранитель не отпустил тебя",
+    "as a sign of intimidation\nhe told you his name": "его имя стало последним,\nчто ты когда-либо услышал",
+    "he left": "он ушёл",
+    "click to begin": "нажми, чтобы начать",
+    "Untorra ending": "Концовка игры",
+    "Unable to load the ending. Click to retry.": "Не удалось загрузить концовку. Нажми, чтобы попробовать ещё раз."
+  },
+  "images": {
+    "menu-text/item-continue-inactive.png": { "text": "continue", "color": "#464646" },
+    "menu-text/item-continue-active.png": { "text": "continue" },
+    "menu-text/item-newgame.png": { "text": "new game" },
+    "menu-text/item-settings.png": { "text": "settings" },
+    "menu-text/item-credits.png": { "text": "credits" },
+    "menu-text/item-physical-ost.png": { "text": "physical OST" },
+    "menu-text/item-exit.png": { "text": "exit", "english": true },
+    "menu-text/item-back.png": { "text": "< back", "spacing": 0.4, "english": true },
+    "menu-text/settings-back.png": { "text": "< back" },
+    "menu-text/settings-volume.png": { "text": "volume" },
+    "menu-text/settings-postprocessing.png": { "text": "post processing (f8)" },
+    "menu-text/settings-language.png": { "text": "language", "english": true },
+    "menu-text/language-english.png": { "text": "english", "displayText": "en", "color": "#ffffff", "spacing": 0.4, "english": true },
+    "menu-text/language-russian.png": { "text": "русский", "displayText": "ru", "color": "#ffffff", "spacing": 0.4, "english": true },
+    "menu-text/loading-word.png": { "text": "loading" },
+    "menu-text/map.png": { "text": "map" },
+    "tutorial/map-text.png": { "text": "press M to open the map", "spacing": 0.4, "color": "#e9d2c9" },
+    "tutorial/directions-text.png": { "text": "press rmb to show directions", "spacing": 0.4, "color": "#e9d2c9" },
+    "ui-text/warning-title.png": { "text": "epilepsy warning", "weight": "Bold", "color": "#ff0000", "spacing": 0.4, "english": true },
+    "ui-text/warning-continue.png": { "text": "continue", "color": "#dfd4cd", "spacing": 0.4, "english": true },
+    "ui-text/warning-body.png": { "text": "this game contains flashing lights and rapidly changing visual patterns\n\nif you have epilepsy, or are sensitive to flashing lights, please do not play it", "block": true },
+    "ui-text/credits-empyrean.png": { "text": "special thanks to Riley W from Empyrean for the incredible physical artwork and release of the OST on CD. if it wasn’t for you, this game wouldn't exist.", "block": true },
+    "ui-text/credits-callback.png": { "text": "special thanks to ln404 and Oleg from Callback for publishing Untorra and helping to bring it to its final state. you guys made this game way better.", "block": true },
+    "ui-text/credits-libby.png": { "text": "special thanks to Libby for help with translation and inspiration.", "block": true },
+    "ui-text/credits-author.png": { "text": "matthew swan", "weight": "Bold", "spacing": 0.4, "fontFamily": "Quantico", "english": true },
+    "ui-text/credits-author-hover.png": { "text": "matthew swan", "weight": "Bold", "color": "#f8ae7c", "spacing": 0.4, "fontFamily": "Quantico", "english": true },
+    "ui-text/credits-year.png": { "text": ", 2026", "color": "#dfd4cd", "spacing": 0.4, "fontFamily": "Quantico", "english": true },
+    "ui-text/credits-riley.png": { "text": "Riley W", "weight": "Bold", "color": "#f8ae7c", "spacing": 0.4 },
+    "ui-text/credits-riley-hover.png": { "text": "Riley W", "weight": "Bold", "spacing": 0.4 }
+  },
+  "warning": {
+    "en": {
+      "titleTop": 111, "titleFontSize": 24,
+      "bodyLeft": 54, "bodyTop": 207, "bodyWidth": 551, "bodyFontSize": 16, "lineHeight": 17.76,
+      "buttonTop": 370, "buttonWidth": 148, "buttonHeight": 34, "buttonBorder": 2, "buttonFontSize": 16,
+      "runs": [
+        { "text": "this game contains flashing lights and rapidly changing visual patterns\n\nif you have " },
+        { "text": "epilepsy", "weight": "Bold", "color": "#ff0000" },
+        { "text": ", or are sensitive to " },
+        { "text": "flashing lights", "weight": "Bold", "color": "#ff0000" },
+        { "text": ", please do not play it" }
+      ]
+    },
+    "ru": {
+      "titleTop": 111, "titleFontSize": 24,
+      "bodyLeft": 62, "bodyTop": 211, "bodyWidth": 516, "bodyFontSize": 16, "lineHeight": 17.76,
+      "buttonTop": 377, "buttonWidth": 188, "buttonHeight": 38, "buttonBorder": 1, "buttonFontSize": 16,
+      "runs": [
+        { "text": "в этой игре есть яркие вспышки света и быстро сменяющиеся узоры\n\nесли вы страдаете от " },
+        { "text": "эпилепсии", "weight": "Bold", "color": "#ff0000" },
+        { "text": ", пожалуйста, не играйте" }
+      ]
+    }
+  },
+  "creditsLayout": {
+    "en": { "fontSize": 18, "lineHeight": 19.98, "backFontSize": 24, "width": 570, "firstTop": 94, "secondTop": 214, "thirdTop": 338, "authorTop": 414 },
+    "ru": { "fontSize": 17, "lineHeight": 18.87, "backFontSize": 24, "width": 570, "firstTop": 114, "secondTop": 215, "thirdTop": 329, "authorTop": 415 }
+  },
+  "englishCredits": {
+    "empyrean": [
+      { "text": "special thanks to " },
+      { "text": "Riley W", "weight": "Bold", "link": "riley" },
+      { "text": " from Empyrean for the incredible physical artwork and release of the OST on CD. if it wasn’t for you, this game wouldn't exist." }
+    ],
+    "callback": [
+      { "text": "special thanks to " },
+      { "text": "ln404", "weight": "Bold" },
+      { "text": " and " },
+      { "text": "Oleg", "weight": "Bold" },
+      { "text": " from Callback for publishing Untorra and helping to bring it to its final state. you guys made this game way better." }
+    ],
+    "libby": [
+      { "text": "special thanks to " },
+      { "text": "Libby", "weight": "Bold" },
+      { "text": " for help with translation and inspiration." }
+    ]
+  },
+  "credits": {
+    "empyrean": [
+      { "text": "огромное спасибо " },
+      { "text": "Riley W", "weight": "Bold", "link": "riley" },
+      { "text": " из Empyrean Records за издание саундтрека на дисках и его крутейшее оформление. Райли, без тебя Анторры бы не было." }
+    ],
+    "callback": [
+      { "text": "огромное спасибо " },
+      { "text": "ln404", "weight": "Bold" },
+      { "text": " и " },
+      { "text": "Олегу", "weight": "Bold" },
+      { "text": " из Callback за издание Анторры и помощь в доведении её до ума. с вами игра стала намного лучше." }
+    ],
+    "libby": [
+      { "text": "огромное спасибо " },
+      { "text": "Любе", "weight": "Bold" },
+      { "text": " за помощь с переводом и вдохновение." }
+    ]
+  }
+}

@@ -34,6 +34,11 @@ const NOTE_BOOST = Math.pow(10, 10 / 20);
 // context unlock. Falls back to the old path only while a buffer is still
 // decoding, so early clicks aren't silent.
 const sfxBuffers = {};
+const UI_SOUND_FILES = { hover: 'ui-button-hover.ogg', press: 'ui-button-press.ogg' };
+const UI_SOUND_VOL = Math.pow(10, -20 / 20);
+function playUiSound(kind) {
+  if (Object.hasOwn(UI_SOUND_FILES, kind)) return playOneShot(UI_SOUND_FILES[kind], UI_SOUND_VOL);
+}
 function playOneShot(file, vol, rhythm = false) {
   const boost = /^note [1-4]\.ogg$/.test(file) ? NOTE_BOOST : 1;
   const volume = (vol ?? 1) * ONESHOT_VOL * boost;
@@ -107,7 +112,7 @@ const CAVE_NODES = new Set([
   'tunnel1_a_front', 'tunnel1_a_back', 'tunnel1_b_front', 'tunnel1_b_back',
   'tunnel2_1_1', 'tunnel2_1_2', 'tunnel2_2_1', 'tunnel2_2_2',
   'tunnel3_1_1', 'tunnel3_1_2', 'tunnel3_2_1', 'tunnel3_2_2',
-  'room2_1_1', 'room2_1_2', 'room2_1_3', 'room2_1_5', 'room2_2_1',
+  'room2_1_1', 'room2_1_2', 'room2_1_5', 'room2_2_1',
   'cables_1', 'cables_2a', 'cables_2b', 'cables_3',
   'lift_1_1', 'lift_1_2', 'lift_2_1', 'lift_2_2', 'lift_panel', 'lift_3_1'
 ]);
@@ -117,7 +122,7 @@ const SEA_WIND_NODES = new Set([
 ]);
 const SEA_WAVES_FULL = new Set(['beach_b_front', 'beach_b_back', 'beach_b_left', 'beach_b_right', 'ezh_sea']);
 const SEA_WAVES_QUIET = new Set(['beach_a_front', 'ezh_inside', 'ezh_inside2', 'ezh_mayak']);
-const BUZZ_FULL = new Set(['room2_1_1', 'room2_1_2', 'room2_1_3', 'room2_1_5', 'room2_2_1']);
+const BUZZ_FULL = new Set(['room2_1_1', 'room2_1_2', 'room2_1_5', 'room2_2_1']);
 const BUZZ_QUIET = new Set(['lift_1_1', 'lift_1_2', 'tunnel2_2_1', 'tunnel2_2_2']);
 const GREENHOUSE_WIND_FULL = new Set(['greenhouse_2_1', 'greenhouse_2_2', 'greenhouse_3_1', 'greenhouse_3_2', 'greenhouse_3_4', 'greenhouse_4_1']);
 const GREENHOUSE_WIND_QUIET = new Set(['greenhouse_1_1']);
@@ -135,8 +140,10 @@ const TOWER_NODES = new Set([
 const MUSIC_FADE_IN_MS = 10000;
 const MUSIC_FADE_OUT_MS = 2000;
 const MAP_AUDIO_FADE_MS = 1000;
-const MUSIC_BARBERSHOP_VOL = Math.pow(10, -7 / 20); // barbershop track is 7dB quieter than the other 3
+const MUSIC_BARBERSHOP_VOL = Math.pow(10, -7 / 20); // barbershop track is 7dB quieter than its original level
 const MUSIC_JAZZ_VOL = Math.pow(10, -7 / 20); // jazz track is also 7dB quieter than its original level
+
+const MUSIC_INDUSTRIAL_VOL = Math.pow(10, -6 / 20);
 
 const MUSIC_FILES = {
   jazz: 'playing jazz in the metropolis.ogg',
@@ -157,7 +164,7 @@ const MUSIC_JAZZ_NODES = new Set([
   'beach_a_front', 'beach_a_back', 'beach_b_front', 'beach_b_back', 'beach_b_left', 'beach_b_right'
 ]);
 const MUSIC_BARBERSHOP_NODES = new Set([
-  'room2_1_1', 'room2_1_2', 'room2_1_3', 'room2_1_5', 'room2_2_1',
+  'room2_1_1', 'room2_1_2', 'room2_1_5', 'room2_2_1',
   'cables_1', 'cables_2a', 'cables_2b', 'cables_3',
   'lift_1_1', 'lift_1_2', 'lift_2_1', 'lift_2_2', 'lift_panel', 'lift_3_1'
 ]);
@@ -209,30 +216,7 @@ function setMasterVolume(value, persist = false) {
   if (persist) {
     try { localStorage.setItem(MASTER_VOLUME_STORE, String(amount)); } catch (error) {}
   }
-}
-
-// The source .ogg loops weren't recorded with a matching start/end sample —
-// there's a real amplitude jump at the wrap point (measured, not assumed:
-// converted each to WAV and diffed first/last samples — "buzz" jumps ~11x
-// its typical sample-to-sample step, "cave ambience"/"sea waves" more
-// moderately, "sea wind"/"greenhouse wind" barely). AudioBufferSourceNode's
-// native loop is sample-accurate (no gap), but it can't paper over a
-// discontinuity that's actually in the audio data. Ramping the first/last
-// ~15ms of each decoded buffer toward silence makes both edges meet near
-// zero instead of jumping — the standard fix for a loop click when the
-// source file itself isn't a seamless loop, and short enough to be
-// inaudible as its own fade against 6-32s of ambient bed.
-function smoothLoopEdges(buffer, fadeSamples) {
-  for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
-    const data = buffer.getChannelData(ch);
-    const n = data.length;
-    const fade = Math.min(fadeSamples, Math.floor(n / 2));
-    for (let i = 0; i < fade; i++) {
-      const g = i / fade;
-      data[i] *= g;
-      data[n - 1 - i] *= g;
-    }
-  }
+  godEnding?.sync();
 }
 
 // Shared progress counter behind the "loading NN%" indicator — every
@@ -295,9 +279,10 @@ const DIGIT_IMAGES = {
 // no live web font in this project to just set textContent with, see the
 // "Real main menu built" convention every other UI string already follows.
 function renderLoadingPercent() {
-  const pct = preloadTotal > 0 ? Math.floor((preloadDone / preloadTotal) * 100) : 100;
+  const pct = loadingProgress.display(preloadTotal > 0 ? Math.floor((preloadDone / preloadTotal) * 100) : 100);
   const slot = document.getElementById('loading-percent-slot');
-  if (!slot) return;
+  if (!slot || slot.dataset.percent === String(pct)) return;
+  slot.dataset.percent = String(pct);
   slot.innerHTML = '';
   (String(pct) + '%').split('').forEach(ch => {
     const img = document.createElement('img');
@@ -316,19 +301,37 @@ const STARTUP_FADE_MS = 800;
 const STARTUP_HOLD_MS = 1000;
 const STARTUP_GAP_MS = 1000;
 
-function startupDelay(duration) {
-  return new Promise(resolve => setTimeout(resolve, duration));
+function startupDelay(duration, signal) {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise(resolve => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, duration);
+    signal?.addEventListener('abort', finish, { once: true });
+  });
 }
 
-async function fadeStartupLogo(logo, from, to) {
+async function fadeStartupLogo(logo, from, to, signal) {
+  if (signal?.aborted) return;
   const animation = logo.animate([{ opacity: from }, { opacity: to }], {
     duration: STARTUP_FADE_MS,
     easing: 'ease-in-out',
     fill: 'forwards',
   });
-  await animation.finished;
-  logo.style.opacity = String(to);
-  animation.cancel();
+  const cancel = () => animation.cancel();
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    await animation.finished;
+    logo.style.opacity = String(to);
+  } catch (error) {
+    if (!signal?.aborted) throw error;
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+    animation.cancel();
+  }
 }
 
 async function prepareStartupLogo(logo) {
@@ -348,20 +351,33 @@ async function prepareStartupLogo(logo) {
 async function playStartupSplash() {
   const splash = document.getElementById('startup-splash');
   if (!splash) return;
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const interrupted = new Promise(resolve => signal.addEventListener('abort', () => resolve([false]), { once: true }));
+  const skip = event => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    controller.abort();
+  };
+  document.addEventListener('click', skip, true);
   const logos = [...splash.querySelectorAll('.startup-logo')];
   const ready = logos.map(logo => prepareStartupLogo(logo).then(() => true, () => false));
   let gapReady = Promise.resolve();
   try {
     for (let index = 0; index < logos.length; index++) {
-      const [decoded] = await Promise.all([ready[index], gapReady]);
+      const [decoded] = await Promise.race([Promise.all([ready[index], gapReady]), interrupted]);
+      if (signal.aborted) return;
       if (!decoded) continue;
-      await fadeStartupLogo(logos[index], 0, 1);
-      await startupDelay(STARTUP_HOLD_MS);
-      await fadeStartupLogo(logos[index], 1, 0);
-      gapReady = startupDelay(STARTUP_GAP_MS);
+      await fadeStartupLogo(logos[index], 0, 1, signal);
+      await startupDelay(STARTUP_HOLD_MS, signal);
+      await fadeStartupLogo(logos[index], 1, 0, signal);
+      gapReady = startupDelay(STARTUP_GAP_MS, signal);
     }
     await gapReady;
   } finally {
+    controller.abort();
+    document.removeEventListener('click', skip, true);
     splash.hidden = true;
   }
 }
@@ -381,6 +397,68 @@ async function finishStartup(splashReady, assetsReady) {
   titleScreen.classList.add('assets-ready');
 }
 
+function stagePixelBounds(width, height, pixelRatio = 1) {
+  const ratio = Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
+  let step = 1;
+  for (let units = 1; units <= 4096; units++) {
+    const physical = units / 64 * ratio;
+    if (Math.abs(physical - Math.round(physical)) < 1e-6) { step = units / 64; break; }
+  }
+  const snap = value => Math.floor(Math.max(0, value) / step + 1e-8) * step;
+  const stageWidth = snap(Math.min(width, height * 4 / 3));
+  const stageHeight = snap(Math.min(height, width * 3 / 4));
+  return { left: snap((width - stageWidth) / 2), top: snap((height - stageHeight) / 2), width: stageWidth, height: stageHeight };
+}
+
+function initStageBounds() {
+  const game = document.getElementById('game');
+  const resize = () => {
+    const viewport = game.getBoundingClientRect();
+    const bounds = stagePixelBounds(viewport.width, viewport.height, window.devicePixelRatio);
+    for (const [key, value] of Object.entries(bounds)) game.style.setProperty('--stage-' + key, value + 'px');
+    game.style.setProperty('--stage-transform', 'none');
+  };
+  resize();
+  new ResizeObserver(resize).observe(game);
+  window.addEventListener('resize', resize);
+}
+
+function initUiScale() {
+  const stage = document.getElementById('stage');
+  const textReferenceWidth = 700;
+  const resize = () => {
+    const game = document.getElementById('game');
+    const scale = stage.clientWidth / 640;
+    const textScale = Math.max(1, stage.clientWidth / textReferenceWidth);
+    game.style.setProperty('--ui-unit', scale + 'px');
+    game.style.setProperty('--menu-text-height', 24 * textScale + 'px');
+    game.style.setProperty('--ui-copy-scale', Math.min(textScale, scale));
+  };
+  resize();
+  new ResizeObserver(resize).observe(stage);
+}
+
+async function showStartupWarning() {
+  const warning = document.getElementById('startup-warning');
+  const button = document.getElementById('warning-continue');
+  if (!warning || !button) return;
+  await Promise.all([...warning.querySelectorAll('img')].map(image => image.decode().catch(() => {})));
+  warning.hidden = false;
+  warning.inert = false;
+  await fadeStartupLogo(warning, 0, 1);
+  return new Promise(resolve => {
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      await fadeStartupLogo(warning, 1, 0);
+      warning.hidden = true;
+      warning.inert = true;
+      resolve();
+    }, { once: true });
+    button.disabled = false;
+    button.focus({ preventScroll: true });
+  });
+}
+
 // Fetch + decode with retries. A transient failure here used to be fatal
 // for that track for the whole session: the .catch just warned, t.source
 // stayed null, and nothing anywhere retried or restarted it. With ~200
@@ -388,11 +466,7 @@ async function finishStartup(splashReady, assetsReady) {
 // the ones that lost that race — which is what made ambience and music
 // seem to load only every other time.
 function fetchDecodeAudio(url, attempts = 3) {
-  return fetch(url)
-    .then(r => {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.arrayBuffer();
-    })
+  return loadingProgress.download(url)
     .then(buf => audioCtx.decodeAudioData(buf))
     .catch(err => {
       if (attempts <= 1) throw err;
@@ -410,6 +484,8 @@ function startTrackSource(t) {
   const src = audioCtx.createBufferSource();
   src.buffer = t.buffer;
   src.loop = true;
+  src.loopStart = t.loopStart;
+  src.loopEnd = t.loopEnd;
   src.connect(t.gainNode);
   src.onended = () => { if (t.source === src) t.source = null; };
   src.start(0);
@@ -435,8 +511,7 @@ function initAmbientTracks() {
     ambientTracks[key] = t;
     const p = fetchDecodeAudio(sound(AMBIENT_FILES[key]))
       .then(audioBuffer => {
-        smoothLoopEdges(audioBuffer, Math.round(audioCtx.sampleRate * 0.015));
-        t.buffer = audioBuffer;
+        Object.assign(t, window.UntorraAudioLoops.prepare(audioCtx, audioBuffer));
         startTrackSource(t);
       })
       .catch(err => console.warn('ambient track failed to load:', key, err));
@@ -501,8 +576,7 @@ function initMusicTracks() {
     musicTracks[key] = t;
     const p = fetchDecodeAudio(musicSound(MUSIC_FILES[key]))
       .then(audioBuffer => {
-        if (key === 'map') smoothLoopEdges(audioBuffer, Math.round(audioCtx.sampleRate * 0.015));
-        t.buffer = audioBuffer;
+        Object.assign(t, window.UntorraAudioLoops.prepare(audioCtx, audioBuffer, window.UntorraAudioLoops.music[key]));
         startTrackSource(t);
       })
       .catch(err => console.warn('music track failed to load:', key, err));
@@ -533,7 +607,7 @@ function updateMusic(nodeId, fadeMs) {
   setMusic('jazz', MUSIC_JAZZ_NODES.has(nodeId) ? MUSIC_JAZZ_VOL : 0, MUSIC_JAZZ_NODES.has(nodeId) ? fadeIn : fadeOut);
   setMusic('barbershop', MUSIC_BARBERSHOP_NODES.has(nodeId) ? MUSIC_BARBERSHOP_VOL : 0, MUSIC_BARBERSHOP_NODES.has(nodeId) ? fadeIn : fadeOut);
   setMusic('greenhouse', MUSIC_GREENHOUSE_NODES.has(nodeId) ? 1 : 0, MUSIC_GREENHOUSE_NODES.has(nodeId) ? fadeIn : fadeOut);
-  setMusic('industrial', MUSIC_INDUSTRIAL_NODES.has(nodeId) ? 1 : 0, MUSIC_INDUSTRIAL_NODES.has(nodeId) ? fadeIn : fadeOut);
+  setMusic('industrial', MUSIC_INDUSTRIAL_NODES.has(nodeId) ? MUSIC_INDUSTRIAL_VOL : 0, MUSIC_INDUSTRIAL_NODES.has(nodeId) ? fadeIn : fadeOut);
   // 'ending' is deliberately not driven by node membership here — see
   // openEndingMenu()/playEndingFromStart(), triggered once as a hard
   // restart instead of a normal zone crossfade.
@@ -712,13 +786,12 @@ const COLLIDER_DATA = {
   "tunnel2_2_1": { map: "assets/colliders/tunnel2_2_1.png?v=4", actions: [null, {"to": "room2_1_1", "cursor": "front"}, {"to": "tunnel2_2_2", "cursor": "back"}, {"to": "tunnel2_2_2", "cursor": "left"}, {"to": "tunnel2_2_2", "cursor": "right"}] },
   "tunnel2_2_2": { map: "assets/colliders/tunnel2_2_2.png?v=4", actions: [null, {"to": "tunnel2_1_2", "cursor": "front"}, {"to": "tunnel2_2_1", "cursor": "back"}, {"to": "tunnel2_2_1", "cursor": "left"}, {"to": "tunnel2_2_1", "cursor": "right"}] },
   "room2_1_2": { map: "assets/colliders/room2_1_2.png?v=4", actions: [null, {"to": "tunnel2_2_2", "cursor": "front"}, {"to": "room2_1_1", "cursor": "left"}, {"to": "room2_1_1", "cursor": "right"}] },
-  "room2_1_1": { map: "assets/colliders/room2_1_1.png?v=4", actions: [null, {"to": "room2_1_3", "cursor": "right"}, {"to": "room2_1_2", "cursor": "right"}, {"to": "room2_2_1", "cursor": "front"}, {"to": "cables_1", "cursor": "front"}, {"to": "room2_1_5", "cursor": "front"}, {"to": "room2_1_2", "cursor": "back"}, {"to": "room2_1_2", "cursor": "back"}, {"to": "room2_1_2", "cursor": "left"}] },
-  "room2_1_3": { map: "assets/colliders/room2_1_3.png", actions: [null, {"to": "room2_1_1", "cursor": "back"}] },
+  "room2_1_1": { map: "assets/colliders/room2_1_1.png?v=4", actions: [null, {"to": "room2_1_2", "cursor": "right"}, {"to": "room2_1_2", "cursor": "right"}, {"to": "room2_2_1", "cursor": "front"}, {"to": "cables_1", "cursor": "front"}, {"to": "room2_1_5", "cursor": "front"}, {"to": "room2_1_2", "cursor": "back"}, {"to": "room2_1_2", "cursor": "back"}, {"to": "room2_1_2", "cursor": "left"}] },
   "room2_1_5": { map: "assets/colliders/room2_1_5.png?v=4", actions: [null, {"to": "room2_1_1", "cursor": "back"}, {"to": "room2_2_1", "cursor": "front"}, {"to": "cables_1", "cursor": "front"}] },
   "room2_2_1": { map: "assets/colliders/room2_2_1.png?v=4", actions: [null, {"to": "lift_1_1", "cursor": "front"}, {"to": "room2_1_1", "cursor": "back"}, {"to": "room2_1_1", "cursor": "left"}, {"to": "cables_1", "cursor": "right"}] },
   "cables_1": { map: "assets/colliders/cables_1.png?v=4", actions: [null, {"to": "room2_1_1", "cursor": "back"}, {"to": "cables_2a", "cursor": "front"}, {"to": "room2_2_1", "cursor": "left"}] },
   "cables_2a": { map: "assets/colliders/cables_2a.png?v=5", actions: [null, {"to": "cables_3", "cursor": "front"}, {"to": "cables_2b", "cursor": "back"}, {"to": "cables_2b", "cursor": "left"}, {"to": "cables_2b", "cursor": "right"}] },
-  "cables_2b": { map: "assets/colliders/cables_2b.png?v=5", actions: [null, {"to": "room2_1_1", "cursor": "front"}, {"to": "cables_2a", "cursor": "back"}, {"to": "cables_2a", "cursor": "front"}, {"to": "cables_2a", "cursor": "right"}] },
+  "cables_2b": { map: "assets/colliders/cables_2b.png?v=5", actions: [null, {"to": "room2_1_2", "cursor": "front"}, {"to": "cables_2a", "cursor": "back"}, {"to": "cables_2a", "cursor": "front"}, {"to": "cables_2a", "cursor": "right"}] },
   "cables_3": { map: "assets/colliders/cables_3.png?v=4", actions: [null, {"to": "cables_2a", "cursor": "back"}, {"to": "cables_2b", "cursor": "left"}, {"to": "cables_2b", "cursor": "right"}] },
   "lift_1_1": { map: "assets/colliders/lift_1_1.png?v=4", actions: [null, {"to": "lift_1_2", "cursor": "left"}, {"to": "lift_2_1", "cursor": "front"}, {"to": "lift_1_2", "cursor": "back"}, {"to": "lift_1_2", "cursor": "right"}] },
   "lift_1_2": { map: "assets/colliders/lift_1_2.png?v=4", actions: [null, {"to": "room2_1_1", "cursor": "front"}, {"to": "lift_1_1", "cursor": "back"}, {"to": "lift_1_1", "cursor": "left"}, {"to": "lift_1_1", "cursor": "right"}] },
@@ -764,7 +837,6 @@ const COLLIDER_DATA = {
   "final_9": { map: "assets/colliders/final_uniform.png", actions: [null, {"to": "final_10", "cursor": "front"}] },
   "final_10": { map: "assets/colliders/final_uniform.png", actions: [null, {"to": "final_11", "cursor": "front"}] },
   "final_11": { map: "assets/colliders/final_uniform.png", actions: [null, {"to": "final_12", "cursor": "front"}] },
-  "final_12": { map: "assets/colliders/final_uniform.png", actions: [null, {"to": "final_13", "cursor": "front"}] },
 };
 
 // third_gate and lift_2_1 have two structurally different collider maps
@@ -803,7 +875,7 @@ function ensureColliderLoaded(path, onDone) {
     delete colliderImageCache[path];
     if (onDone) onDone();
   };
-  im.src = path;
+  loadingProgress.image(im, path);
 }
 
 // Bounding box and centroid of every painted region in a collider map, in
@@ -860,7 +932,7 @@ const NAV_MARKER_ART = { front: 'target', grab: 'target', back: 'side', left: 's
 const NAV_MARKER_SPIN = { right: ' scaleX(-1)', back: ' rotate(-90deg)' };
 // Hand-placed positions exported from the authoring tool (Shift+N); any
 // action missing here falls back to the centroid of its painted region.
-const NAV_MARKERS = {"tunnel2_1_1":{"1":[0.4873066271963328,0.36500861045789335],"2":[0.628967934411645,0.6583156086387429],"3":[0.4873066271963328,0.8603157722513088],"4":[0.3531005208530063,0.5],"5":[0.5,0.6126063481675391]},"hub":{"1":[0.14889322814184894,0.562413901823826],"2":[0.8108072806192117,0.562413901823826],"3":[0.49062499999999987,0.562413901823826],"4":[0.6607196154711912,0.562413901823826]},"first_portal":{"1":[0.10173128580631786,0.5422030065285024],"2":[0.5,0.5422030065285024],"3":[0.9086146789606492,0.5422030065285024],"4":[0.5,0.9037987178348424]},"tunnel1_a_front":{"1":[0.3150946815665632,0.5552609442579104],"2":[0.733020040034052,0.4464332460732983],"3":[0.38780495287179156,0.8946567510779317]},"second_door":{"1":[0.48125,0.6071825916230369],"2":[0.07675727918480131,0.6071825916230369],"3":[0.9106723487989162,0.6071825916230369],"4":[0.48125,0.9093886343804534]},"tunnel1_b_front":{"1":[0.5890497377079358,0.5],"2":[0.5890497377079358,0.903382689790576],"3":[0.4375,0.425163612565445]},"beach_a_front":{"1":[0.5,0.5],"2":[0.5,0.9206928498533996],"3":[0.05925229026221537,0.5833333333333334],"4":[0.93125,0.5833333333333334]},"beach_b_front":{"1":[0.06875,0.5166666666666667],"2":[0.921875,0.5166666666666667],"3":[0.4771039207678563,0.3507771596858639],"4":[0.5,0.9125]},"storgage_view":{"1":[0.5,0.9041666666666667],"2":[0.9,0.40400305410122167],"3":[0.09360542704626335,0.3566358470365057]},"beach_b_right":{"1":[0.096875,0.5],"2":[0.8971510969100155,0.5],"3":[0.5,0.9083333333333333]},"beach_b_left":{"1":[0.1032967696661528,0.5],"2":[0.8826897902622154,0.5],"3":[0.5,0.5],"4":[0.5,0.8958333333333334]},"beach_b_back":{"1":[0.7781418725889453,0.6166666666666667],"2":[0.0875,0.6166666666666667],"3":[0.946875,0.6166666666666667],"4":[0.5,0.9041666666666667]},"ezh_inside":{"1":[0.490625,0.3625],"2":[0.5,0.9041666666666667],"3":[0.075,0.5083333333333333],"4":[0.921875,0.5083333333333333]},"ezh_inside2":{"1":[0.6105231269508927,0.5957890215968584],"2":[0.0625,0.5125],"3":[0.928125,0.5125],"4":[0.5,0.9041666666666667]},"ezh_mayak":{"1":[0.2966484902867572,0.5249604602966843],"2":[0.5,0.8778454952006981],"3":[0.5,0.5],"4":[0.5,0.5]},"ezh_sea":{"1":[0.5,0.8940813154450266]},"beach_a_back":{"1":[0.509375,0.5625],"2":[0.5,0.925],"3":[0.900006255320619,0.5625],"4":[0.08158424023498886,0.5625]},"tunnel1_b_back":{"1":[0.4977132642998027,0.5291666666666667],"2":[0.4977132642998027,0.9190335305719921],"3":[0.1,0.5291666666666667],"4":[0.9,0.5291666666666667]},"tunnel1_a_back":{"1":[0.509375,0.5208333333333334],"2":[0.509375,0.8892745146160558],"3":[0.07174462090360383,0.5208333333333334],"4":[0.921875,0.5208333333333334]},"tunnel2_2_1":{"1":[0.484375,0.5],"2":[0.5030715811965811,0.923148148148148],"3":[0.09074770973778462,0.5041666666666667],"4":[0.896875,0.5041666666666667]},"room2_1_1":{"1":[0.9629741193820708,0.6081760882560229],"3":[0.3612648268708981,0.6081760882560229],"4":[0.7159643893280255,0.6081760882560229],"5":[0.4794294752586363,0.16886603523690807],"7":[0.5,0.8890379581151838],"8":[0.05548823049550652,0.6081760882560229]},"cables_1":{"1":[0.3932523065596023,0.9155752345113438],"2":[0.3932523065596023,0.562367064790576],"3":[0.06404197208155961,0.562367064790576]},"cables_2a":{"1":[0.390625,0.5666666666666667],"2":[0.5,0.8988281250000001],"3":[0.07767210144927528,0.5666666666666667],"4":[0.91921857580825,0.5666666666666667]},"cables_3":{"1":[0.5,0.8997634434991273],"2":[0.0716162310470975,0.6569555791884817],"3":[0.9089317590057447,0.6569555791884817]},"cables_2b":{"1":[0.3105049122241908,0.5264350185427575],"2":[0.5,0.9125],"4":[0.8982545986622076,0.5264350185427575]},"room2_2_1":{"1":[0.5628872790839966,0.4166666666666667],"2":[0.5,0.9083333333333333],"4":[0.9246415293851474,0.4166666666666667]},"lift_1_1":{"1":[0.159375,0.425],"2":[0.6697636495409885,0.3902527814136127],"3":[0.5,0.925],"4":[0.903125,0.425]},"lift_2_1__red":{"1":[0.46697574181871176,0.8998772905759164],"3":[0.6131507370892738,0.5369833543692349]},"lift_panel":{"1":[0.4503014976293759,0.9145413987623299]},"lift_2_2":{"1":[0.3611002461864117,0.46500327225130894],"2":[0.5,0.8833333333333333],"3":[0.10625,0.4875],"4":[0.89375,0.4875]},"lift_1_2":{"1":[0.5125,0.4791666666666667],"2":[0.5,0.9041666666666667],"3":[0.096875,0.525],"4":[0.915625,0.525]},"room2_1_2":{"1":[0.5125,0.5916666666666667],"2":[0.04375,0.5916666666666667],"3":[0.946875,0.5916666666666667]},"tunnel2_2_2":{"1":[0.459375,0.45416666666666666],"2":[0.459375,0.8840477748691101],"3":[0.09973157244859612,0.49583333333333335],"4":[0.859375,0.49583333333333335]},"tunnel2_1_2":{"1":[0.471875,0.4708333333333333],"2":[0.471875,0.8536192462914487],"3":[0.09987729026221538,0.5708333333333333],"4":[0.8811272902622154,0.5708333333333333]},"lever_view":{"1":[0.11211677814938677,0.5666666666666667],"2":[0.902189590301003,0.5666666666666667],"4":[0.7955356834929972,0.8934938376052091]},"lift_2_1__green":{"1":[0.49404778203723987,0.9042898868200073],"2":[0.43567080477832515,0.4012837846615556],"3":[0.615625,0.5708333333333333],"4":[0.103125,0.4875],"5":[0.890625,0.4875]},"lift_3_1":{},"greenhouse_1_1":{"1":[0.5,0.453768365677671],"2":[0.5,0.9272714604236345]},"greenhouse_2_1":{"1":[0.5,0.5333333333333333],"2":[0.5,0.9125],"3":[0.05625,0.5333333333333333],"4":[0.94375,0.5333333333333333]},"greenhouse_3_1":{"1":[0.446875,0.9041666666666667],"2":[0.21591192987905428,0.5],"3":[0.8646323213614645,0.6228914430628273]},"greenhouse_4_1":{"1":[0.5,0.9041666666666667]},"greenhouse_3_4":{"1":[0.5,0.9083333333333333]},"greenhouse_3_2":{"1":[0.471875,0.5958333333333333],"2":[0.5,0.8875]},"greenhouse_2_2":{"1":[0.45625,0.42083333333333334],"2":[0.5,0.9083333333333333]},"room2_1_3":{"1":[0.47195124064495997,0.841924373715952]},"third_gate__closed":{"1":[0.5,0.9122561315496103],"4":[0.8999587200180914,0.7109738932982068],"5":[0.18351028128219227,0.6894680916104429]},"third_gate__open":{"1":[0.5,0.89950779886562],"2":[0.5,0.5],"4":[0.9018299235371866,0.5],"5":[0.5,0.5]},"tunnel3_1_1":{"1":[0.1811349596208269,0.4],"2":[0.6533618337696788,0.4267472458551481],"3":[0.45959464856230026,0.9132321618743344]},"tunnel3_2_1":{"1":[0.47355207302763264,0.5],"2":[0.47355207302763264,0.8792764234293196],"3":[0.1,0.525],"4":[0.8626227097377847,0.525]},"tower_1_1":{"1":[0.08719638926596562,0.5239151444281902],"2":[0.9125,0.5239151444281902],"3":[0.3037812655360904,0.5239151444281902],"4":[0.5,0.9170293411867363]},"tower_1_2":{"1":[0.5,0.5],"2":[0.5,0.8958333333333334],"3":[0.07899731764182559,0.5],"4":[0.9327705222449754,0.5]},"tower_2_1":{"1":[0.5,0.4110940764289629],"2":[0.5,0.9291666666666667]},"tower_3_1":{"1":[0.5519378312204253,0.587856539048866],"2":[0.5,0.9],"3":[0.040740040379173094,0.45416666666666666],"4":[0.953125,0.45416666666666666]},"tower_4_1":{"1":[0.5,0.9230205225231752]},"tower_2_2":{"1":[0.5574818427934873,0.3660081260907505],"2":[0.5,0.8794202661431068],"3":[0.07336496464425679,0.4570782886125656]},"tower_1_4":{"1":[0.496875,0.5791666666666667],"2":[0.503125,0.925],"3":[0.95625,0.5916666666666667],"4":[0.046875,0.5916666666666667]},"towerlift_1_1":{"1":[0.5,0.6200834424083772],"2":[0.4875,0.9208333333333333],"3":[0.034375,0.5916666666666667],"4":[0.953125,0.6]},"towerlift_2_1":{"1":[0.90625,0.5]},"towerlift_1_2":{"1":[0.503125,0.5625],"2":[0.0789400610864413,0.5625],"3":[0.920028146546105,0.5625],"4":[0.5,0.9166666666666666]},"tunnel3_2_2":{"1":[0.5,0.4628292702879581],"2":[0.5,0.8825486747382199],"3":[0.040740040379173094,0.5416666666666666],"4":[0.959375,0.5416666666666666]},"tunnel3_1_2":{"1":[0.68125,0.5375],"2":[0.68125,0.9069102857766144],"3":[0.040625,0.5]},"lever_view__locked":{"1":[0.11211677814938677,0.5666666666666667],"2":[0.902189590301003,0.5666666666666667],"4":[0.5359431202018577,0.9186388797993021]},"lever_view__ready":{"1":[0.11211677814938677,0.5666666666666667],"2":[0.902189590301003,0.5666666666666667],"4":[0.5359431202018577,0.9186388797993021]},"towerlift_2_1__locked":{"1":[0.90625,0.5]},"towerlift_2_1__ready":{"1":[0.90625,0.5]},"final_1":{"1":[0.5,0.4396715904868081]},"final_2":{"1":[0.5,0.5]},"final_3":{"1":[0.5,0.5]},"final_4":{"1":[0.5,0.5]},"final_5":{"1":[0.5,0.5]},"final_6":{"1":[0.5,0.5]},"final_7":{"1":[0.5,0.5]},"final_8":{"1":[0.5,0.5]},"final_9":{"1":[0.5,0.5]},"final_10":{"1":[0.5,0.5]},"final_11":{"1":[0.5,0.5]},"final_12":{"1":[0.5,0.5]}};
+const NAV_MARKERS = {"tunnel2_1_1":{"1":[0.4873066271963328,0.36500861045789335],"2":[0.628967934411645,0.6583156086387429],"3":[0.4873066271963328,0.8603157722513088],"4":[0.3531005208530063,0.5],"5":[0.5,0.6126063481675391]},"hub":{"1":[0.14889322814184894,0.562413901823826],"2":[0.8108072806192117,0.562413901823826],"3":[0.49062499999999987,0.562413901823826],"4":[0.6607196154711912,0.562413901823826]},"first_portal":{"1":[0.10173128580631786,0.5422030065285024],"2":[0.5,0.5422030065285024],"3":[0.9086146789606492,0.5422030065285024],"4":[0.5,0.9037987178348424]},"tunnel1_a_front":{"1":[0.3150946815665632,0.5552609442579104],"2":[0.733020040034052,0.4464332460732983],"3":[0.38780495287179156,0.8946567510779317]},"second_door":{"1":[0.48125,0.6071825916230369],"2":[0.07675727918480131,0.6071825916230369],"3":[0.9106723487989162,0.6071825916230369],"4":[0.48125,0.9093886343804534]},"tunnel1_b_front":{"1":[0.5890497377079358,0.5],"2":[0.5890497377079358,0.903382689790576],"3":[0.4375,0.425163612565445]},"beach_a_front":{"1":[0.5,0.5],"2":[0.5,0.9206928498533996],"3":[0.05925229026221537,0.5833333333333334],"4":[0.93125,0.5833333333333334]},"beach_b_front":{"1":[0.06875,0.5166666666666667],"2":[0.921875,0.5166666666666667],"3":[0.4771039207678563,0.3507771596858639],"4":[0.5,0.9125]},"storgage_view":{"1":[0.5,0.9041666666666667],"2":[0.9,0.40400305410122167],"3":[0.09360542704626335,0.3566358470365057]},"beach_b_right":{"1":[0.096875,0.5],"2":[0.8971510969100155,0.5],"3":[0.5,0.9083333333333333]},"beach_b_left":{"1":[0.1032967696661528,0.5],"2":[0.8826897902622154,0.5],"3":[0.5,0.5],"4":[0.5,0.8958333333333334]},"beach_b_back":{"1":[0.7781418725889453,0.6166666666666667],"2":[0.0875,0.6166666666666667],"3":[0.946875,0.6166666666666667],"4":[0.5,0.9041666666666667]},"ezh_inside":{"1":[0.490625,0.3625],"2":[0.5,0.9041666666666667],"3":[0.075,0.5083333333333333],"4":[0.921875,0.5083333333333333]},"ezh_inside2":{"1":[0.6105231269508927,0.5957890215968584],"2":[0.0625,0.5125],"3":[0.928125,0.5125],"4":[0.5,0.9041666666666667]},"ezh_mayak":{"1":[0.2966484902867572,0.5249604602966843],"2":[0.5,0.8778454952006981],"3":[0.5,0.5],"4":[0.5,0.5]},"ezh_sea":{"1":[0.5,0.8940813154450266]},"beach_a_back":{"1":[0.509375,0.5625],"2":[0.5,0.925],"3":[0.900006255320619,0.5625],"4":[0.08158424023498886,0.5625]},"tunnel1_b_back":{"1":[0.4977132642998027,0.5291666666666667],"2":[0.4977132642998027,0.9190335305719921],"3":[0.1,0.5291666666666667],"4":[0.9,0.5291666666666667]},"tunnel1_a_back":{"1":[0.509375,0.5208333333333334],"2":[0.509375,0.8892745146160558],"3":[0.07174462090360383,0.5208333333333334],"4":[0.921875,0.5208333333333334]},"tunnel2_2_1":{"1":[0.484375,0.5],"2":[0.5030715811965811,0.923148148148148],"3":[0.09074770973778462,0.5041666666666667],"4":[0.896875,0.5041666666666667]},"room2_1_1":{"1":[0.9629741193820708,0.6081760882560229],"3":[0.3612648268708981,0.6081760882560229],"4":[0.7159643893280255,0.6081760882560229],"5":[0.4794294752586363,0.16886603523690807],"7":[0.5,0.8890379581151838],"8":[0.05548823049550652,0.6081760882560229]},"cables_1":{"1":[0.3932523065596023,0.9155752345113438],"2":[0.3932523065596023,0.562367064790576],"3":[0.06404197208155961,0.562367064790576]},"cables_2a":{"1":[0.390625,0.5666666666666667],"2":[0.5,0.8988281250000001],"3":[0.07767210144927528,0.5666666666666667],"4":[0.91921857580825,0.5666666666666667]},"cables_3":{"1":[0.5,0.8997634434991273],"2":[0.0716162310470975,0.6569555791884817],"3":[0.9089317590057447,0.6569555791884817]},"cables_2b":{"1":[0.3105049122241908,0.5264350185427575],"2":[0.5,0.9125],"4":[0.8982545986622076,0.5264350185427575]},"room2_2_1":{"1":[0.5628872790839966,0.4166666666666667],"2":[0.5,0.9083333333333333],"4":[0.9246415293851474,0.4166666666666667]},"lift_1_1":{"1":[0.159375,0.425],"2":[0.6697636495409885,0.3902527814136127],"3":[0.5,0.925],"4":[0.903125,0.425]},"lift_2_1__red":{"1":[0.46697574181871176,0.8998772905759164],"3":[0.6131507370892738,0.5369833543692349]},"lift_panel":{"1":[0.4503014976293759,0.9145413987623299]},"lift_2_2":{"1":[0.3611002461864117,0.46500327225130894],"2":[0.5,0.8833333333333333],"3":[0.10625,0.4875],"4":[0.89375,0.4875]},"lift_1_2":{"1":[0.5125,0.4791666666666667],"2":[0.5,0.9041666666666667],"3":[0.096875,0.525],"4":[0.915625,0.525]},"room2_1_2":{"1":[0.5125,0.5916666666666667],"2":[0.04375,0.5916666666666667],"3":[0.946875,0.5916666666666667]},"tunnel2_2_2":{"1":[0.459375,0.45416666666666666],"2":[0.459375,0.8840477748691101],"3":[0.09973157244859612,0.49583333333333335],"4":[0.859375,0.49583333333333335]},"tunnel2_1_2":{"1":[0.471875,0.4708333333333333],"2":[0.471875,0.8536192462914487],"3":[0.09987729026221538,0.5708333333333333],"4":[0.8811272902622154,0.5708333333333333]},"lever_view":{"1":[0.11211677814938677,0.5666666666666667],"2":[0.902189590301003,0.5666666666666667],"4":[0.7955356834929972,0.8934938376052091]},"lift_2_1__green":{"1":[0.49404778203723987,0.9042898868200073],"2":[0.43567080477832515,0.4012837846615556],"3":[0.615625,0.5708333333333333],"4":[0.103125,0.4875],"5":[0.890625,0.4875]},"lift_3_1":{},"greenhouse_1_1":{"1":[0.5,0.453768365677671],"2":[0.5,0.9272714604236345]},"greenhouse_2_1":{"1":[0.5,0.5333333333333333],"2":[0.5,0.9125],"3":[0.05625,0.5333333333333333],"4":[0.94375,0.5333333333333333]},"greenhouse_3_1":{"1":[0.446875,0.9041666666666667],"2":[0.21591192987905428,0.5],"3":[0.8646323213614645,0.6228914430628273]},"greenhouse_4_1":{"1":[0.5,0.9041666666666667]},"greenhouse_3_4":{"1":[0.5,0.9083333333333333]},"greenhouse_3_2":{"1":[0.471875,0.5958333333333333],"2":[0.5,0.8875]},"greenhouse_2_2":{"1":[0.45625,0.42083333333333334],"2":[0.5,0.9083333333333333]},"third_gate__closed":{"1":[0.5,0.9122561315496103],"4":[0.8999587200180914,0.7109738932982068],"5":[0.18351028128219227,0.6894680916104429]},"third_gate__open":{"1":[0.5,0.89950779886562],"2":[0.5,0.5],"4":[0.9018299235371866,0.5],"5":[0.5,0.5]},"tunnel3_1_1":{"1":[0.1811349596208269,0.4],"2":[0.6533618337696788,0.4267472458551481],"3":[0.45959464856230026,0.9132321618743344]},"tunnel3_2_1":{"1":[0.47355207302763264,0.5],"2":[0.47355207302763264,0.8792764234293196],"3":[0.1,0.525],"4":[0.8626227097377847,0.525]},"tower_1_1":{"1":[0.08719638926596562,0.5239151444281902],"2":[0.9125,0.5239151444281902],"3":[0.3037812655360904,0.5239151444281902],"4":[0.5,0.9170293411867363]},"tower_1_2":{"1":[0.5,0.5],"2":[0.5,0.8958333333333334],"3":[0.07899731764182559,0.5],"4":[0.9327705222449754,0.5]},"tower_2_1":{"1":[0.5,0.4110940764289629],"2":[0.5,0.9291666666666667]},"tower_3_1":{"1":[0.5519378312204253,0.587856539048866],"2":[0.5,0.9],"3":[0.040740040379173094,0.45416666666666666],"4":[0.953125,0.45416666666666666]},"tower_4_1":{"1":[0.5,0.9230205225231752]},"tower_2_2":{"1":[0.5574818427934873,0.3660081260907505],"2":[0.5,0.8794202661431068],"3":[0.07336496464425679,0.4570782886125656]},"tower_1_4":{"1":[0.496875,0.5791666666666667],"2":[0.503125,0.925],"3":[0.95625,0.5916666666666667],"4":[0.046875,0.5916666666666667]},"towerlift_1_1":{"1":[0.5,0.6200834424083772],"2":[0.4875,0.9208333333333333],"3":[0.034375,0.5916666666666667],"4":[0.953125,0.6]},"towerlift_2_1":{"1":[0.90625,0.5]},"towerlift_1_2":{"1":[0.503125,0.5625],"2":[0.0789400610864413,0.5625],"3":[0.920028146546105,0.5625],"4":[0.5,0.9166666666666666]},"tunnel3_2_2":{"1":[0.5,0.4628292702879581],"2":[0.5,0.8825486747382199],"3":[0.040740040379173094,0.5416666666666666],"4":[0.959375,0.5416666666666666]},"tunnel3_1_2":{"1":[0.68125,0.5375],"2":[0.68125,0.9069102857766144],"3":[0.040625,0.5]},"lever_view__locked":{"1":[0.11211677814938677,0.5666666666666667],"2":[0.902189590301003,0.5666666666666667],"4":[0.5359431202018577,0.9186388797993021]},"lever_view__ready":{"1":[0.11211677814938677,0.5666666666666667],"2":[0.902189590301003,0.5666666666666667],"4":[0.5359431202018577,0.9186388797993021]},"towerlift_2_1__locked":{"1":[0.90625,0.5]},"towerlift_2_1__ready":{"1":[0.90625,0.5]},"final_1":{"1":[0.5,0.4396715904868081]},"final_2":{"1":[0.5,0.5]},"final_3":{"1":[0.5,0.5]},"final_4":{"1":[0.5,0.5]},"final_5":{"1":[0.5,0.5]},"final_6":{"1":[0.5,0.5]},"final_7":{"1":[0.5,0.5]},"final_8":{"1":[0.5,0.5]},"final_9":{"1":[0.5,0.5]},"final_10":{"1":[0.5,0.5]},"final_11":{"1":[0.5,0.5]},"final_12":{"1":[0.5,0.5]}};
 const NAV_MARKER_HIDES = {"first_portal":{"1":false},"tunnel1_a_front":{"1":true},"tunnel1_b_front":{"3":true},"beach_a_front":{"3":true,"4":true},"storgage_view":{"2":true,"3":true},"tunnel1_b_back":{"3":true,"4":true},"tunnel1_a_back":{"3":true,"4":true},"tunnel2_1_1":{"2":true,"4":true,"5":true},"tunnel2_2_1":{"3":true,"4":true},"lift_1_1":{"1":true,"4":true},"lift_2_2":{"3":true,"4":true},"lift_1_2":{"3":true,"4":true},"tunnel2_2_2":{"3":true,"4":true},"tunnel2_1_2":{"3":true,"4":true},"lift_2_1__green":{"4":true,"5":true},"tunnel3_1_1":{"1":true},"tunnel3_2_1":{"3":true,"4":true},"tower_3_1":{"3":true},"tower_2_2":{"3":true},"tower_1_2":{"4":true},"tunnel3_2_2":{"3":true,"4":true},"tunnel3_1_2":{"3":true},"final_1":{"1":true},"final_2":{"1":true},"final_3":{"1":true},"final_4":{"1":true},"final_5":{"1":true},"final_6":{"1":true},"final_7":{"1":true},"final_8":{"1":true},"final_9":{"1":true},"final_10":{"1":true},"final_11":{"1":true},"final_12":{"1":true},"third_gate__closed":{"5":true},"third_gate__open":{"5":true}};
 const NAV_FREE_MARKERS = {"hub":{},"lever_view":{"f1":{"pos":[0.5359375000000001,0.5744791666666668],"cursor":"front"}},"second_door":{},"third_gate__closed":{"f1":{"pos":[0.22108939520624293,0.3638138215165057],"cursor":"front"},"f2":{"pos":[0.5,0.5640065937201476],"cursor":"star"},"f3":{"pos":[0.0836091736872557,0.7109738932982068],"cursor":"left"}},"room2_1_1":{"f1":{"pos":[0.8031110646599778,0.22939892233370499],"cursor":"front"}},"room2_2_1":{},"lift_1_1":{},"lift_2_1__red":{"f1":{"pos":[0.28771501160689456,0.5369833543692349],"cursor":"star"}},"cables_1":{},"cables_2a":{},"cables_3":{},"cables_2b":{},"greenhouse_1_1":{},"greenhouse_2_1":{},"greenhouse_3_1":{},"third_gate__open":{"f1":{"pos":[0.3189080294018039,0.89950779886562],"cursor":"front"},"f2":{"pos":[0.06758306962025332,0.5],"cursor":"left"}},"towerlift_2_1":{"f1":{"pos":[0.4904804208472687,0.4162950575994054],"cursor":"star"}},"lever_view__locked":{"f1":{"pos":[0.5359431202018577,0.5666666666666667],"cursor":"star"}},"lever_view__ready":{"f1":{"pos":[0.5359431202018577,0.3514504219409284],"cursor":"front"}},"towerlift_2_1__locked":{"f1":{"pos":[0.4904804208472687,0.4162950575994054],"cursor":"star"}},"towerlift_2_1__ready":{"f1":{"pos":[0.4904804208472687,0.4162950575994054],"cursor":"front"}},"tunnel3_1_1":{},"tunnel3_2_1":{},"tower_1_1":{},"tower_1_4":{},"towerlift_1_1":{},"tower_4_1":{},"final_1":{},"final_2":{},"final_3":{},"final_4":{},"final_5":{},"final_6":{},"final_7":{},"final_8":{},"final_9":{},"final_10":{},"final_11":{},"final_12":{},"first_portal":{}};
 const NAV_MARKER_VARIANTS = {
@@ -995,6 +1067,20 @@ function handleColliderClick(clientX, clientY) {
   else if ('sound' in action) { if (action.sound) playOneShot(action.sound); }
 }
 
+function bindHotspotInput(element, action, activate) {
+  const onPress = ['toggleTablo', 'pressPlay', 'toggleCableButton', 'toggleTowerButton'].includes(action);
+  if (onPress) {
+    element.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || event.isPrimary === false) return;
+      event.preventDefault();
+      activate();
+    });
+  }
+  element.addEventListener('click', event => {
+    if (!onPress || event.detail === 0) activate();
+  });
+}
+
 // towerlift_2_1's own button: dead/flavor-only until the tower_4_1 grid is
 // solved, then becomes the (only) way onward — same scripted hold/fade/
 // sound/jump as lift_3_1's auto-ascent, just triggered by a click here
@@ -1086,6 +1172,7 @@ const nodes = {
   tunnel1_b_front: {
     title: 'Тоннель',
     image: () => img('1/tunnel 1/tunnel1 2 1.jpg'),
+    video: () => img('animated-water/tunnel1-2-1.mp4'),
     hotspots: []
   },
   tunnel1_b_back: {
@@ -1097,6 +1184,7 @@ const nodes = {
   beach_a_front: {
     title: 'Берег',
     image: () => img('1/beach/1 beach/beach 1 1.jpg'),
+    video: () => img('animated-water/beach-1-1.mp4'),
     hotspots: []
   },
   beach_a_back: {
@@ -1107,6 +1195,7 @@ const nodes = {
   beach_b_front: {
     title: 'Берег',
     image: () => img('1/beach/1 beach/beach 2 1.jpg'),
+    video: () => img('animated-water/beach-2-1.mp4'),
     hotspots: []
   },
   beach_b_back: {
@@ -1122,6 +1211,7 @@ const nodes = {
   beach_b_right: {
     title: 'Берег',
     image: () => img('1/beach/1 beach/beach 2 4.jpg'),
+    video: () => img('animated-water/beach-2-4.mp4'),
     hotspots: []
   },
 
@@ -1135,6 +1225,8 @@ const nodes = {
     title: 'Передатчик',
     image: () => img('1/beach/ezh (transmitter)/ezh inside 2.jpg'),
     blinkImage: () => img('1/beach/ezh (transmitter)/ezh inside 2 red.jpg'),
+    video: () => img('animated-water/ezh-inside-2.mp4'),
+    videoColumns: 2,
     hotspots: [],
     back: 'ezh_inside',
     // same beacon rhythm as ezh_mayak, audible from here but quieter — flashes
@@ -1151,6 +1243,7 @@ const nodes = {
   ezh_sea: {
     title: 'Передатчик',
     image: () => img('1/beach/ezh (transmitter)/ezh sea.jpg'),
+    video: () => img('animated-water/ezh-sea.mp4'),
     hotspots: [],
     back: 'ezh_inside2',
     rhythm: {
@@ -1164,6 +1257,8 @@ const nodes = {
     title: 'Маяк',
     image: () => img('1/beach/ezh (transmitter)/ezh mayak.jpg'),
     blinkImage: () => img('1/beach/ezh (transmitter)/ezh mayak red.jpg'),
+    video: () => img('animated-water/ezh-mayak.mp4'),
+    videoColumns: 2,
     hotspots: [],
     back: 'ezh_inside2',
     // 4 notes one second apart, red flash for 0.25s synced to each note,
@@ -1180,6 +1275,8 @@ const nodes = {
     title: 'Склад',
     image: () => img('1/beach/storage/storage 1.jpg'),
     blinkImage: () => img('1/beach/storage/storage 1 red.jpg'),
+    video: () => img('animated-water/storage.mp4'),
+    videoColumns: 2,
     hotspots: [],
     back: 'beach_b_left',
     chapterEnd: true,
@@ -1220,12 +1317,6 @@ const nodes = {
     title: 'Круглый зал',
     image: () => img(state.circuitGreen ? '2/room 2/room2 1 1 green.jpg' : '2/room 2/room2 1 1 red.jpg'),
     hotspots: []
-  },
-  room2_1_3: {
-    title: 'Окна',
-    image: () => img(state.circuitGreen ? '2/room 2/room2 1 3 green.jpg' : '2/room 2/room2 1 3 red.jpg'),
-    hotspots: [],
-    back: 'room2_1_1'
   },
   room2_1_5: {
     title: 'Круглый зал',
@@ -1458,11 +1549,12 @@ const nodes = {
     image: () => img('4 final/12.jpg'),
     hotspots: [],
     noMinimap: true,
-    noVignette: true
+    noVignette: true,
+    prepareGodEnding: true,
+    hideCursor: true,
+    noPause: true,
+    autoAdvance: { holdMs: 5000, fadeMs: 0, to: 'final_13' }
   },
-  // pure black — the actual end of the game, reached only by clicking
-  // through final_12; no collider entry at all, so nothing happens on
-  // click here (a real dead end, not just an unconfirmed one)
   final_13: {
     title: 'Финал',
     image: () => img('4 final/13.jpg'),
@@ -1470,38 +1562,48 @@ const nodes = {
     noMinimap: true,
     noVignette: true,
     chapterEnd: true,
-    // opens the menu (continue hidden) with the ending theme hard-restarted
-    // from 0 — see openEndingMenu()/playEndingFromStart()
-    openEndingMenu: true
+    openGodEnding: true
   }
 };
 
 let blinkTimer = null;
-let rhythmTimers = [];
+let rhythmPlayback = null;
 let imgA, imgB, activeImg;
+let endingCursor = null, endingCursorAnimation = null, lastPointerPosition = null;
+const sceneGlowLayers = new Map();
+const sceneMediaLayers = new Map();
+let sceneRenderRevision = 0, finishPendingScene = null;
 let sceneReady = Promise.resolve(true);
 let hotspotLayer, tabloLayer, colliderLayer, fadeOverlay, sceneWrap, vignetteEl;
 let titleScreen, creditsScreen, newGameBtn, continueBtn, continueImg, creditsBtn, creditsBackBtn, storeBtn;
 let settingsScreen, settingsBtn, settingsBackBtn;
-const MENU_FADE_MS = 800;
-let menuTransitioning = false;
+const MENU_FADE_MS = 400;
+const NEW_GAME_FADE_MS = 2500;
+let menuTransitioning = false, menuFadingOut = false;
+let godEnding = null, endingMenuTimer = null;
 
-async function transitionMenuScreen(swap) {
+async function transitionMenuScreen(swap, { duration = MENU_FADE_MS, easing = 'ease-in-out', onStart } = {}) {
   const stage = document.getElementById('stage');
   if (menuTransitioning || stage.inert) return;
   const overlay = document.getElementById('menu-fade-overlay');
-  const timing = { duration: MENU_FADE_MS, easing: 'ease-in-out', fill: 'forwards' };
+  const timing = { duration, easing, fill: 'forwards' };
   let animation, focusTarget;
   menuTransitioning = true;
+  menuFadingOut = true;
+  syncSceneMedia();
+  godEnding?.sync();
   stage.inert = true;
   stage.classList.add('menu-transitioning');
   hideNavMarkers();
   try {
+    onStart?.();
     animation = overlay.animate([{ opacity: 0 }, { opacity: 1 }], timing);
     await animation.finished;
     overlay.style.opacity = '1';
     animation.cancel();
     focusTarget = await swap();
+    menuFadingOut = false;
+    syncSceneMedia();
     void stage.offsetWidth;
     animation = overlay.animate([{ opacity: 1 }, { opacity: 0 }], timing);
     await animation.finished;
@@ -1511,6 +1613,9 @@ async function transitionMenuScreen(swap) {
     stage.classList.remove('menu-transitioning');
     stage.inert = false;
     menuTransitioning = false;
+    menuFadingOut = false;
+    syncSceneMedia();
+    godEnding?.sync();
     if (focusTarget) focusTarget.focus({ preventScroll: true });
   }
 }
@@ -1551,6 +1656,15 @@ function initSettings() {
   });
   settingsBackBtn.addEventListener('click', closeSettings);
   document.getElementById('settings-volume').addEventListener('input', event => setMasterVolume(event.target.value, true));
+  for (const button of document.querySelectorAll('[data-language-choice]')) {
+    button.addEventListener('click', async () => {
+      if (menuTransitioning || button.dataset.languageChoice === window.UntorraI18n.language) return;
+      await window.UntorraUiLocalization.changeLanguage(button.dataset.languageChoice);
+      refreshTutorial();
+      godEnding?.sync();
+      if (!settingsScreen.classList.contains('hidden')) button.focus({ preventScroll: true });
+    });
+  }
 }
 
 // Credits-screen links (name credit, "Riley W") swap to a separate
@@ -1559,18 +1673,18 @@ function initSettings() {
 // active/inactive swap, since image-rendering:pixelated can't survive a
 // live CSS color change.
 const CREDITS_LINKS = [
-  { id: 'credits-img-swan', normal: 'assets/menu-text/credits-matthew-swan.png?v=1', hover: 'assets/menu-text/credits-matthew-swan-hover.png?v=1' },
-  { id: 'credits-img-riley', normal: 'assets/menu-text/credits-riley-w.png?v=1', hover: 'assets/menu-text/credits-riley-w-hover.png?v=1' },
+  { id: 'credits-img-swan', normal: 'assets/ui-text/credits-author.png?v=2', hover: 'assets/ui-text/credits-author-hover.png?v=2' },
+  { id: 'credits-img-riley', normal: 'assets/ui-text/credits-riley.png?v=3', hover: 'assets/ui-text/credits-riley-hover.png?v=3' },
 ];
 // true once "new game" has actually been pressed once — gates both the
 // "continue" menu item and whether Esc is allowed to pause into the menu
 // (nothing to pause into before a game exists)
-let gameStarted = false;
+let gameStarted = false, endingExitRequested = false;
 
 // Tutorial progress belongs to this playthrough; pause/resume never resets it.
 const TUTORIAL_TEXT_IMAGES = {
-  map: { src: 'assets/tutorial/map-text.png?v=1', text: 'press M to open the map' },
-  directions: { src: 'assets/tutorial/directions-text.png?v=1', text: 'press rmb to show directions' },
+  map: { src: 'assets/tutorial/map-text.png?v=2', text: 'press M to open the map' },
+  directions: { src: 'assets/tutorial/directions-text.png?v=3', text: 'press rmb to show directions' },
 };
 const TUTORIAL_HINT_MS = 10000;
 let tutorialStep = 'map', tutorialHoldTimer = null;
@@ -1585,8 +1699,9 @@ function refreshTutorial() {
   if (tutorial) {
     hint.dataset.step = tutorialStep;
     const label = hint.querySelector('.tutorial-copy');
-    if (label.getAttribute('src') !== tutorial.src) label.src = tutorial.src;
-    if (label.alt !== tutorial.text) label.alt = tutorial.text;
+    const source = window.UntorraI18n.asset(tutorial.src);
+    if (label.getAttribute('src') !== source) label.src = source;
+    label.alt = window.UntorraI18n.text(tutorial.text);
   }
   hint.classList.toggle('show', show);
   hint.setAttribute('aria-hidden', show ? 'false' : 'true');
@@ -1631,13 +1746,81 @@ function coverRect(xPct, yPct, wPct, hPct) {
 
 function resolve(fn) { return typeof fn === 'function' ? fn() : fn; }
 
+function sceneFrame(image) {
+  return sceneMediaLayers.get(image).frame;
+}
+
+function syncSceneMedia() {
+  sceneMediaLayers.forEach(media => media.sync());
+}
+
+function setSceneImageSource(image, source) {
+  image.src = source;
+  sceneMediaLayers.get(image).showVariant(source);
+}
+
 function stopBlink() {
   if (blinkTimer) { clearInterval(blinkTimer); blinkTimer = null; }
 }
 
 function stopRhythm() {
-  rhythmTimers.forEach(clearTimeout);
-  rhythmTimers = [];
+  if (!rhythmPlayback) return;
+  clearTimeout(rhythmPlayback.noteTimer);
+  resetRhythmFlash(rhythmPlayback);
+  rhythmPlayback = null;
+}
+
+function resetRhythmFlash(playback) {
+  clearTimeout(playback.flashTimer);
+  playback.flashTimer = null;
+  if (playback.redSrc && playback.targetImg.getAttribute('src') === playback.redSrc) setSceneImageSource(playback.targetImg, playback.normalSrc);
+}
+
+function updateRhythmFlash(playback) {
+  resetRhythmFlash(playback);
+  if (!playback.redSrc) return;
+  const remaining = playback.lastNoteAt + playback.node.rhythm.flashDuration - performance.now();
+  if (!(remaining > 0)) return;
+  const target = playback.targetImg, redSrc = playback.redSrc, normalSrc = playback.normalSrc;
+  setSceneImageSource(target, redSrc);
+  playback.flashTimer = setTimeout(() => {
+    if (rhythmPlayback === playback && target.getAttribute('src') === redSrc) setSceneImageSource(target, normalSrc);
+    playback.flashTimer = null;
+  }, remaining);
+}
+
+function initEndingCursor() {
+  endingCursor = document.createElement('img');
+  endingCursor.id = 'ending-cursor';
+  endingCursor.src = 'assets/cursors/front.png';
+  endingCursor.hidden = true;
+  endingCursor.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(endingCursor);
+  const trackPointer = event => {
+    lastPointerPosition = { x: event.clientX, y: event.clientY };
+    if (!endingCursor.hidden) {
+      endingCursor.style.left = lastPointerPosition.x + 'px';
+      endingCursor.style.top = lastPointerPosition.y + 'px';
+    }
+  };
+  window.addEventListener('pointermove', trackPointer);
+  window.addEventListener('pointerdown', trackPointer, true);
+}
+
+function setEndingCursorHidden(hidden) {
+  if (document.body.classList.contains('ending-cursor-hidden') === hidden) return;
+  document.body.classList.toggle('ending-cursor-hidden', hidden);
+  endingCursorAnimation?.cancel();
+  endingCursorAnimation = null;
+  if (!endingCursor) return;
+  endingCursor.hidden = !hidden || !lastPointerPosition;
+  if (endingCursor.hidden) return;
+  const cursor = (colliderLayer.style.cursor || CURSOR_CSS.front).match(/url\(["']?([^"')]+)["']?\)\s+(\d+)\s+(\d+)/);
+  endingCursor.src = cursor?.[1] || 'assets/cursors/front.png';
+  endingCursor.style.transform = `translate(-${cursor?.[2] || 11}px, -${cursor?.[3] || 0}px)`;
+  endingCursor.style.left = lastPointerPosition.x + 'px';
+  endingCursor.style.top = lastPointerPosition.y + 'px';
+  endingCursorAnimation = endingCursor.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 900, easing: 'ease-out', fill: 'forwards' });
 }
 
 let autoAdvanceTimers = [];
@@ -1650,11 +1833,15 @@ let autoAdvanceTimers = [];
 // just been cancelled. Self-clearing: render() always calls
 // stopAutoAdvance() first, so this can't latch on.
 let autoAdvancing = false;
-function stopAutoAdvance() {
+function stopAutoAdvance(preserveFade = false) {
   autoAdvanceTimers.forEach(clearTimeout);
   autoAdvanceTimers = [];
-  autoAdvancing = minimapTravelling;
-  if (!minimapTravelling) fadeOverlay.classList.remove('show');
+  autoAdvancing = minimapTravelling || preserveFade;
+  if (!minimapTravelling && !preserveFade) fadeOverlay.classList.remove('show');
+}
+
+function waitForScenePaint() {
+  return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }
 
 // Holds the current frame, fades to black, jumps to `to`, then fades back in.
@@ -1662,17 +1849,29 @@ function stopAutoAdvance() {
 function startAutoAdvance({ holdMs, fadeMs, to, sound: soundFile }) {
   autoAdvancing = true;
   if (soundFile) playOneShot(soundFile);
+  const advance = async () => {
+    state.prevNode = state.current;
+    state.current = to;
+    render({ preserveFade: !!fadeMs });
+    if (fadeMs) {
+      const revision = sceneRenderRevision;
+      await sceneReady;
+      if (revision !== sceneRenderRevision) return;
+      await waitForScenePaint();
+      if (revision !== sceneRenderRevision) return;
+      autoAdvancing = minimapTravelling || autoAdvanceTimers.length > 0;
+    }
+    fadeOverlay.classList.remove('show');
+  };
   autoAdvanceTimers.push(setTimeout(() => {
+    if (!fadeMs) { advance(); return; }
     fadeOverlay.style.transitionDuration = fadeMs + 'ms';
     fadeOverlay.classList.add('show');
     autoAdvanceTimers.push(setTimeout(() => {
       // deliberately not navigate() — this transient node shouldn't sit in
       // history, or "← Назад" from `to` would bounce right back into it and
       // re-trigger the same auto-advance immediately
-      state.prevNode = state.current;
-      state.current = to;
-      render();
-      fadeOverlay.classList.remove('show');
+      advance();
     }, fadeMs));
   }, holdMs));
 }
@@ -1686,33 +1885,38 @@ function startAutoAdvance({ holdMs, fadeMs, to, sound: soundFile }) {
 // moment render() starts this, activeImg may still point at the *previous*
 // node's <img> element (it's only reassigned once nextImg's onload fires).
 function startRhythm(node, targetImg) {
-  const { sounds, noteInterval, flashDuration, repeatGap, volume } = node.rhythm;
-  const hasFlash = !!node.blinkImage;
-  const normalSrc = hasFlash ? resolve(node.image) : null;
-  const redSrc = hasFlash ? resolve(node.blinkImage) : null;
-
-  function playNote(i) {
-    playOneShot(sounds[i], volume, true);
-
-    if (hasFlash) {
-      targetImg.src = redSrc;
-      rhythmTimers.push(setTimeout(() => { targetImg.src = normalSrc; }, flashDuration));
-    }
-
-    if (i < sounds.length - 1) {
-      rhythmTimers.push(setTimeout(() => playNote(i + 1), noteInterval));
-    } else {
-      rhythmTimers.push(setTimeout(() => playNote(0), repeatGap));
-    }
+  const { sounds, noteInterval, repeatGap } = node.rhythm;
+  const key = JSON.stringify([sounds, noteInterval, repeatGap]);
+  const target = { node, targetImg, normalSrc: resolve(node.image), redSrc: node.blinkImage ? resolve(node.blinkImage) : null };
+  if (rhythmPlayback?.key === key) {
+    resetRhythmFlash(rhythmPlayback);
+    Object.assign(rhythmPlayback, target);
+    updateRhythmFlash(rhythmPlayback);
+    return;
+  }
+  stopRhythm();
+  const playback = { ...target, key, lastNoteAt: -Infinity, noteTimer: null, flashTimer: null };
+  rhythmPlayback = playback;
+  function playNote(index) {
+    if (rhythmPlayback !== playback) return;
+    playback.lastNoteAt = performance.now();
+    playOneShot(sounds[index], playback.node.rhythm.volume, true);
+    updateRhythmFlash(playback);
+    const next = (index + 1) % sounds.length;
+    playback.noteTimer = setTimeout(() => playNote(next), next ? noteInterval : repeatGap);
   }
   playNote(0);
 }
 
-function render() {
+function render({ preserveFade = false } = {}) {
+  finishPendingScene?.(false);
+  finishPendingScene = null;
+  const revision = ++sceneRenderRevision;
   const node = nodes[state.current];
+  setEndingCursorHidden(!!node.hideCursor);
   stopBlink();
-  stopRhythm();
-  stopAutoAdvance();
+  if (!node.rhythm) stopRhythm();
+  stopAutoAdvance(preserveFade);
   stopTabloSequence();
   updateAmbience(state.current);
   updateMusic(state.current);
@@ -1742,29 +1946,48 @@ function render() {
   // element: state advanced, the screen kept showing the previous scene —
   // which reads as "the click did nothing".
   const nextImg = activeImg === imgA ? imgB : imgA;
-  let swapped = false;
-  let finishScene;
+  const nextMedia = sceneMediaLayers.get(nextImg);
+  const nextGlow = document.createElement('div');
+  tabloLayer = nextGlow;
+  let overlaysReady = false;
+  const mountGlows = () => {
+    const layer = sceneGlowLayers.get(nextImg);
+    layer.classList.toggle('cables-mask', nextGlow.classList.contains('cables-mask'));
+    layer.replaceChildren(...nextGlow.childNodes);
+    if (tabloLayer === nextGlow) tabloLayer = layer;
+  };
+  let swapped = false, finishScene;
   sceneReady = new Promise(resolve => { finishScene = resolve; });
+  finishPendingScene = finishScene;
   const swapToNext = () => {
-    if (swapped) return;
+    if (swapped || revision !== sceneRenderRevision) return;
     swapped = true;
-    if (minimapTravelling) {
-      imgA.style.transition = 'none';
-      imgB.style.transition = 'none';
+    if (minimapTravelling || preserveFade) {
+      sceneFrame(imgA).style.transition = 'none';
+      sceneFrame(imgB).style.transition = 'none';
     }
+    if (overlaysReady) mountGlows();
     imgA.classList.toggle('active', nextImg === imgA);
     imgB.classList.toggle('active', nextImg === imgB);
+    // The still frame owns navigation. Optional video starts independently.
+    nextMedia.prepare(node);
+    sceneMediaLayers.forEach((media, image) => media.setActive(image === nextImg));
+    sceneGlowLayers.forEach((layer, image) => {
+      layer.style.transition = getComputedStyle(sceneFrame(image)).transition;
+      layer.classList.toggle('active', image === nextImg);
+    });
     activeImg = nextImg;
-    if (minimapTravelling) {
+    if (minimapTravelling || preserveFade) {
       void nextImg.offsetWidth;
-      imgA.style.transition = '';
-      imgB.style.transition = '';
+      sceneFrame(imgA).style.transition = '';
+      sceneFrame(imgB).style.transition = '';
     }
+    finishPendingScene = null;
     finishScene(true);
   };
   nextImg.onload = swapToNext;
   nextImg.onerror = () => { if (!swapped) { swapped = true; finishScene(false); } };
-  nextImg.src = resolve(node.image);
+  setSceneImageSource(nextImg, resolve(node.image));
   if (nextImg.complete && nextImg.naturalWidth > 0) swapToNext();
 
   const colliderCfg = COLLIDER_DATA[colliderKeyFor(state.current)];
@@ -1785,7 +2008,7 @@ function render() {
     let showingRed = false;
     blinkTimer = setInterval(() => {
       showingRed = !showingRed;
-      activeImg.src = showingRed ? redSrc : normalSrc;
+      setSceneImageSource(activeImg, showingRed ? redSrc : normalSrc);
     }, 650);
   }
 
@@ -1800,7 +2023,7 @@ function render() {
     el.style.height = rect.height + '%';
     el.style.cursor = CURSOR_CSS[ICON_CURSOR[hs.icon] || 'grab'];
     el.innerHTML = `<div class="hotspot-glow">${hs.icon}</div>`;
-    el.addEventListener('click', () => {
+    bindHotspotInput(el, hs.action, () => {
       if (hs.action === 'toggleLever') {
         toggleLever();
       } else if (hs.action === 'toggleTablo') {
@@ -1823,9 +2046,16 @@ function render() {
   if (node.tablo) updateTabloGlow();
   if (node.cableGlow) updateCableGlow();
   if (node.towerGlow) updateTowerGlow();
+  overlaysReady = true;
+  if (swapped) mountGlows();
 
   refreshNavMarkers();
-  if (node.openEndingMenu) openEndingMenu();
+  if (node.prepareGodEnding) godEnding.prepare();
+  if (node.openGodEnding) {
+    muteGameAudio(0);
+    hideNavMarkers();
+    godEnding.start();
+  }
   refreshTutorial();
 }
 
@@ -1958,6 +2188,7 @@ const MINIMAP_NEIGHBOURS = (() => {
 // only showed once a second pin appeared).
 const MINIMAP_THUMB = { current: 0.737, left: 0.393 };
 const MINIMAP_LABEL_SCALE = 0.1875;   // 64px render -> Figma's 12px
+const MINIMAP_LABEL_VERSION = 4;
 // Visible rim bottoms in the 118px ring art (alpha >= 32), relative to
 // its centre. Use the SAME 5px gap for both frame sizes.
 const MINIMAP_RING_FOOT = { current: 39, left: 23 };
@@ -1966,6 +2197,97 @@ const MINIMAP_LABEL_DROP = {
   current: MINIMAP_RING_FOOT.current + MINIMAP_LABEL_GAP,
   left: MINIMAP_RING_FOOT.left + MINIMAP_LABEL_GAP,
 };
+const MINIMAP_RING_EXTENT = { current: 50, left: 27, unexplored: 29 };
+const MINIMAP_LABEL_INSET = 2;
+const MINIMAP_LABEL_CLEARANCE = 4;
+const MINIMAP_RING_LABEL_BOUNDS = {
+  current: { x: 39.1, top: 39.1, bottom: 39.1 },
+  left: { x: 24.1, top: 23.1, bottom: 23.1 },
+  unexplored: { x: 22, top: 22, bottom: 22 },
+};
+const MINIMAP_ACTIVE_LABEL_SIDE = {
+  ezh_inside2: 'left',
+  greenhouse_2_1: 'above',
+  cables_2a: 'below',
+};
+
+function minimapLabelPlacement(id, status, width, height, obstacles) {
+  const position = MINIMAP_NODES[id];
+  const side = status === 'current' ? MINIMAP_ACTIVE_LABEL_SIDE[id] : null;
+  const tight = side === 'below';
+  const extent = tight ? MINIMAP_RING_LABEL_BOUNDS[status].bottom : MINIMAP_RING_EXTENT[status];
+  const inset = MINIMAP_LABEL_INSET;
+  const gap = tight ? 2 : MINIMAP_LABEL_CLEARANCE;
+  if (tight) obstacles = obstacles.map(box => box.rim || box);
+  const placement = (x, y) => ({ x, y, bounds: {
+    minX: x - width / 2 + inset, maxX: x + width / 2 - inset,
+    minY: y + inset, maxY: y + height - inset,
+  } });
+  const clear = candidate => obstacles.every(box =>
+    candidate.bounds.maxX <= box.minX - gap || candidate.bounds.minX >= box.maxX + gap
+    || candidate.bounds.maxY <= box.minY - gap || candidate.bounds.minY >= box.maxY + gap);
+  const preferred = side === 'left'
+    ? placement(position.x - extent - gap - width / 2 + inset, position.y - height / 2)
+    : side === 'above'
+      ? placement(position.x, position.y - extent - gap - height + inset)
+      : side === 'below'
+        ? placement(position.x, position.y + extent + gap - inset)
+        : placement(position.x, position.y + MINIMAP_LABEL_DROP[status]);
+  if (clear(preferred)) return preferred;
+  const candidates = [];
+  const horizontal = [position.x, ...obstacles.flatMap(box => [
+    box.minX - gap - width / 2 + inset, box.maxX + gap + width / 2 - inset,
+  ])];
+  const vertical = [position.y - height / 2, ...obstacles.flatMap(box => [
+    box.minY - gap - height + inset, box.maxY + gap - inset,
+  ])];
+  for (const x of horizontal) {
+    if (Math.abs(x - position.x) > extent) continue;
+    candidates.push(placement(x, position.y + extent + gap - inset));
+    candidates.push(placement(x, position.y - extent - gap - height + inset));
+  }
+  for (const y of vertical) {
+    if (Math.abs(y + height / 2 - position.y) > extent) continue;
+    candidates.push(placement(position.x + extent + gap + width / 2 - inset, y));
+    candidates.push(placement(position.x - extent - gap - width / 2 + inset, y));
+  }
+  const distance = candidate => Math.hypot(candidate.x - preferred.x, candidate.y - preferred.y);
+  const onSide = candidate => side === 'left' ? candidate.bounds.maxX < position.x - extent
+    : side === 'above' ? candidate.bounds.maxY < position.y - extent
+      : side === 'below' ? candidate.bounds.minY > position.y + extent : false;
+  return candidates.filter(clear).sort((first, second) =>
+    Number(onSide(second)) - Number(onSide(first)) || distance(first) - distance(second))[0]
+    || placement(position.x, Math.max(...obstacles.map(box => box.maxY)) + gap - inset);
+}
+
+function layoutMinimapLabels() {
+  const graph = document.getElementById('minimap-graph');
+  const obstacles = minimapVisible().map(id => {
+    const position = MINIMAP_NODES[id];
+    const extent = MINIMAP_RING_EXTENT[minimapStateOf(id)];
+    const rim = MINIMAP_RING_LABEL_BOUNDS[minimapStateOf(id)];
+    return { minX: position.x - extent, maxX: position.x + extent,
+      minY: position.y - extent, maxY: position.y + extent,
+      rim: { minX: position.x - rim.x, maxX: position.x + rim.x,
+        minY: position.y - rim.top, maxY: position.y + rim.bottom } };
+  });
+  const labels = [...graph.querySelectorAll('.minimap-label')].filter(label => label.naturalWidth);
+  labels.sort((first, second) =>
+    Number(minimapStateOf(second.dataset.mapId) === 'current') - Number(minimapStateOf(first.dataset.mapId) === 'current')
+    || (MINIMAP_NEIGHBOURS[second.dataset.mapId]?.length || 0) - (MINIMAP_NEIGHBOURS[first.dataset.mapId]?.length || 0)
+    || first.dataset.mapId.localeCompare(second.dataset.mapId));
+  for (const label of labels) {
+    const id = label.dataset.mapId;
+    const width = label.naturalWidth * MINIMAP_LABEL_SCALE;
+    const height = label.naturalHeight * MINIMAP_LABEL_SCALE;
+    const position = minimapLabelPlacement(id, minimapStateOf(id), width, height, obstacles);
+    label.style.left = (position.x / 640 * 100) + '%';
+    label.style.top = (position.y / 480 * 100) + '%';
+    label.style.width = (width / 640 * 100) + '%';
+    obstacles.push(position.bounds);
+  }
+  minimapMeasuredBox = null;
+}
 const MINIMAP_NODE_BOX = 118;         // design px, matches the exported ring art
 const MINIMAP_LABEL_ROOM = 40;        // design px of label below the lowest pin
 const MINIMAP_TOP_INSET = 0.14;       // keeps pins clear of the "map" caption
@@ -2107,11 +2429,11 @@ function measureMinimapContent() {
 // Labels size themselves as their images arrive, so re-frame once they have
 let minimapRefitQueued = false;
 function scheduleMinimapRefit() {
-  if (minimapRefitQueued || !minimapOpen) return;
+  if (minimapRefitQueued || !minimapOpen || minimapPreparing) return;
   minimapRefitQueued = true;
   requestAnimationFrame(() => {
     minimapRefitQueued = false;
-    if (!minimapOpen) return;
+    if (!minimapOpen || minimapPreparing) return;
     measureMinimapContent();
     layoutMinimapBackdrop();
     fitMinimapView();
@@ -2170,7 +2492,7 @@ function minimapImage(src) {
   let im = minimapImgCache[src];
   if (!im) {
     im = minimapImgCache[src] = new Image();
-    im.onload = scheduleMinimapPaint;
+    im.onload = refreshMinimapArtwork;
     im.src = src;
   }
   return im.complete && im.naturalWidth ? im : null;
@@ -2186,13 +2508,19 @@ function minimapScratch(w, h) {
   return minimapScratchCv;
 }
 
-let minimapPaintQueued = false;
+let minimapPaintQueued = false, minimapPreparing = false;
+let minimapRenderedContent = null, minimapRasterKey = null, minimapAssetRevision = 0;
+let minimapPreparedView = null;
+function refreshMinimapArtwork() {
+  minimapAssetRevision++;
+  scheduleMinimapPaint();
+}
 function scheduleMinimapPaint() {
-  if (minimapPaintQueued || !minimapOpen) return;
+  if (minimapPaintQueued || !minimapOpen || minimapPreparing) return;
   minimapPaintQueued = true;
   requestAnimationFrame(() => {
     minimapPaintQueued = false;
-    if (minimapOpen) paintMinimapRaster();
+    if (minimapOpen && !minimapPreparing) paintMinimapRaster();
   });
 }
 
@@ -2209,11 +2537,8 @@ let minimapDitherPlans = [];
 function loadMinimapDither() {
   if (minimapDither) return Promise.resolve(minimapDither);
   if (minimapDitherLoading) return minimapDitherLoading;
-  minimapDitherLoading = fetch('assets/minimap/mac-dither.bin?v=1')
-    .then(response => {
-      if (!response.ok) throw new Error('Dither palette: HTTP ' + response.status);
-      return response.arrayBuffer();
-    }).then(buffer => {
+  minimapDitherLoading = loadingProgress.download('assets/minimap/mac-dither.bin?v=1')
+    .then(buffer => {
       const head = new Uint32Array(buffer, 0, 4);
       if (head[0] !== 0x48544944 || head[1] !== 1 || head[3] !== 32)
         throw new Error('Invalid minimap dither data');
@@ -2318,6 +2643,9 @@ function paintMinimapRaster() {
   const target = document.getElementById('minimap-raster');
   const stage = document.getElementById('stage').getBoundingClientRect();
   if (!target || !stage.width) return;
+  const rasterKey = JSON.stringify([minimapRenderedContent, stage.width, stage.height,
+    minimapView.x, minimapView.y, minimapView.scale, !!minimapDither, minimapAssetRevision]);
+  if (rasterKey === minimapRasterKey) return;
   if (!minimapLowresCanvas) minimapLowresCanvas = document.createElement('canvas');
   const cv = minimapLowresCanvas;
   const cw = MINIMAP_RASTER_W;
@@ -2422,9 +2750,21 @@ function paintMinimapRaster() {
     ctx.drawImage(label, b.x, b.y, b.w, b.h);
   });
   presentMinimapRaster(cv, target, stage.width, stage.height);
+  minimapRasterKey = rasterKey;
+}
+
+function minimapContentKey() {
+  return JSON.stringify(minimapVisible().map(id => {
+    const status = minimapStateOf(id);
+    return [id, status, status === 'unexplored' ? null : resolve(nodes[id].image)];
+  }));
 }
 
 function renderMinimap() {
+  const contentKey = minimapContentKey();
+  if (contentKey === minimapRenderedContent) return;
+  minimapRenderedContent = contentKey;
+  minimapMeasuredBox = null;
   const graph = document.getElementById('minimap-graph');
   const svg = document.getElementById('minimap-edges');
   graph.innerHTML = '';
@@ -2476,7 +2816,7 @@ function renderMinimap() {
       const thumb = document.createElement('img');
       thumb.className = 'minimap-thumb';
       thumb.src = resolve(nodes[id].image);   // follows red/green progress
-      thumb.onload = scheduleMinimapPaint;
+      thumb.onload = refreshMinimapArtwork;
       thumb.style.width = (MINIMAP_THUMB[st] * 100) + '%';
       hole.appendChild(thumb);
       node.appendChild(hole);
@@ -2485,19 +2825,21 @@ function renderMinimap() {
     const ring = document.createElement('img');
     ring.className = 'minimap-ring';
     ring.src = 'assets/minimap/ring-' + st + '.png?v=1';
-    ring.onload = scheduleMinimapPaint;
+    ring.onload = refreshMinimapArtwork;
     node.appendChild(ring);
 
     if (st !== 'unexplored') {
       const label = document.createElement('img');
       label.className = 'minimap-label';
       label.dataset.mapId = id;
-      const labelVersion = id === 'tower_1_1' ? 3 : 2;
+      const labelVersion = MINIMAP_LABEL_VERSION;
       label.src = 'assets/minimap/label-' + id + '-' + (st === 'current' ? 'active' : 'passive') + '.png?v=' + labelVersion;
       label.style.left = (p.x / 640 * 100) + '%';
       label.style.top = ((p.y + MINIMAP_LABEL_DROP[st]) / 480 * 100) + '%';
       const sizeIt = () => {
         label.style.width = (label.naturalWidth * MINIMAP_LABEL_SCALE / 640 * 100) + '%';
+        layoutMinimapLabels();
+        minimapAssetRevision++;
         scheduleMinimapRefit();
       };
       label.onload = sizeIt;
@@ -2507,10 +2849,17 @@ function renderMinimap() {
     }
     graph.appendChild(node);
   });
+  layoutMinimapLabels();
   scheduleMinimapPaint();
 }
 
 let minimapOpenRevision = 0;
+function handleMinimapKeydown(event) {
+  if (event.code !== 'KeyM' || event.repeat || menuTransitioning || godEnding?.active) return;
+  event.preventDefault();
+  if (minimapOpen) closeMinimap(); else openMinimap();
+}
+
 async function openMinimap() {
   if (minimapOpen || !gameStarted || autoAdvancing || nodes[state.current].noMinimap) return;
   if (!titleScreen.classList.contains('hidden')) return;
@@ -2518,23 +2867,34 @@ async function openMinimap() {
   const revision = ++minimapOpenRevision;
   const map = document.getElementById('minimap');
   map.style.visibility = 'hidden';
+  minimapPreparing = true;
   minimapOpen = true;
+  syncSceneMedia();
   setRhythmVolume(0, MAP_AUDIO_FADE_MS);
   updateAmbience(state.current, MAP_AUDIO_FADE_MS);
   updateMusic(state.current, MAP_AUDIO_FADE_MS);
-  minimapMeasuredBox = null;
   renderMinimap();
-  layoutMinimapBackdrop();
-  fitMinimapView();
   refreshTutorial();
-  await Promise.all([...map.querySelectorAll('img')].map(image => image.decode().catch(() => {})));
-  if (!minimapOpen || revision !== minimapOpenRevision) return;
-  map.querySelectorAll('.minimap-label').forEach(label => {
-    if (label.naturalWidth) label.style.width = (label.naturalWidth * MINIMAP_LABEL_SCALE / 640 * 100) + '%';
-  });
-  measureMinimapContent();
-  layoutMinimapBackdrop();
-  fitMinimapView();
+  const stage = document.getElementById('stage').getBoundingClientRect();
+  const prepared = minimapPreparedView;
+  if (prepared && prepared.content === minimapRenderedContent && prepared.width === stage.width
+      && prepared.height === stage.height && prepared.assets === minimapAssetRevision) {
+    Object.assign(minimapView, prepared.view);
+    applyMinimapView();
+  } else {
+    layoutMinimapBackdrop();
+    fitMinimapView();
+    await Promise.all([...map.querySelectorAll('img')].map(image => image.decode().catch(() => {})));
+    if (!minimapOpen || revision !== minimapOpenRevision) return;
+    layoutMinimapLabels();
+    measureMinimapContent();
+    layoutMinimapBackdrop();
+    fitMinimapView();
+    const fittedStage = document.getElementById('stage').getBoundingClientRect();
+    minimapPreparedView = { content: minimapRenderedContent, width: fittedStage.width,
+      height: fittedStage.height, assets: minimapAssetRevision, view: { ...minimapView } };
+  }
+  minimapPreparing = false;
   paintMinimapRaster();
   map.style.visibility = '';
   map.classList.remove('hidden');
@@ -2544,8 +2904,10 @@ function closeMinimap({ instant = false } = {}) {
   if (minimapTravelling && !instant) return;
   const wasOpen = minimapOpen;
   minimapOpenRevision++;
+  minimapPreparing = false;
   if (minimapOpen && tutorialStep === 'map') tutorialStep = 'directions';
   minimapOpen = false;
+  syncSceneMedia();
   const map = document.getElementById('minimap');
   map.style.visibility = '';
   if (instant) map.style.transition = 'none';
@@ -2596,7 +2958,7 @@ function minimapTravel(id) {
 // suppresses the click so panning across a pin doesn't fast-travel.
 function initMinimapControls() {
   const el = document.getElementById('minimap');
-  document.getElementById('minimap-rust').addEventListener('load', scheduleMinimapPaint);
+  document.getElementById('minimap-rust').addEventListener('load', refreshMinimapArtwork);
   let dragging = false, moved = 0, lastX = 0, lastY = 0;
 
   el.addEventListener('wheel', (e) => {
@@ -2635,6 +2997,8 @@ function initMinimapControls() {
 // where "continue" would — restores every mutable field back to its initial
 // value (mirrors the literal shape of the `state` object above).
 function resetGameState() {
+  godEnding?.reset();
+  clearTimeout(endingMenuTimer);
   tutorialStep = 'map';
   clearTimeout(tutorialHoldTimer); tutorialHoldTimer = null;
   Object.values(tutorialExpiryTimers).forEach(clearTimeout);
@@ -2689,7 +3053,7 @@ function toggleTablo(col, row) {
 // once it's done: showing the solved combo forever if correct, or nothing
 // if state.tablo got reset after a wrong guess).
 function updateTabloGlow() {
-  tabloLayer.innerHTML = '';
+  const glows = document.createDocumentFragment();
   state.tablo.forEach((row, col) => {
     if (row === null) return;
     const [px, py] = TABLO_POINTS[row][col];
@@ -2698,7 +3062,7 @@ function updateTabloGlow() {
     d.className = 'tablo-glow';
     d.style.left = rect.left + '%';
     d.style.top = rect.top + '%';
-    tabloLayer.appendChild(d);
+    glows.appendChild(d);
   });
   // once solved (circuitGreen) the confirm button has nothing left to
   // confirm, so its PNG highlight goes away too — stays lit in the red/
@@ -2709,8 +3073,9 @@ function updateTabloGlow() {
     playGlow.className = 'play-glow';
     playGlow.style.left = playRect.left + '%';
     playGlow.style.top = playRect.top + '%';
-    tabloLayer.appendChild(playGlow);
+    glows.appendChild(playGlow);
   }
+  tabloLayer.replaceChildren(glows);
 }
 
 let tabloSequenceTimers = [];
@@ -2787,7 +3152,7 @@ function toggleCableButton(i) {
 }
 
 function updateCableGlow() {
-  tabloLayer.innerHTML = '';
+  const glows = document.createDocumentFragment();
   state.cableButtons.forEach((colorIdx, i) => {
     if (colorIdx === null) return;
     const [px, py] = CABLES_POINTS[i];
@@ -2798,8 +3163,9 @@ function updateCableGlow() {
     d.style.top = rect.top + '%';
     d.style.setProperty('--glow-hue', CABLE_COLORS[colorIdx].hue + 'deg');
     d.style.setProperty('--glow-sat', CABLE_COLORS[colorIdx].sat);
-    tabloLayer.appendChild(d);
+    glows.appendChild(d);
   });
+  tabloLayer.replaceChildren(glows);
 }
 
 function toggleTowerButton(i) {
@@ -2821,7 +3187,7 @@ function toggleTowerButton(i) {
 }
 
 function updateTowerGlow() {
-  tabloLayer.innerHTML = '';
+  const glows = document.createDocumentFragment();
   state.towerButtons.forEach((on, i) => {
     if (!on) return;
     const [px, py] = TOWER_POINTS[i];
@@ -2836,8 +3202,9 @@ function updateTowerGlow() {
     d.style.height = '8%';
     d.style.setProperty('--glow-hue', '-30deg');
     d.style.setProperty('--glow-sat', 6);
-    tabloLayer.appendChild(d);
+    glows.appendChild(d);
   });
+  tabloLayer.replaceChildren(glows);
 }
 
 function repositionOverlays() {
@@ -2868,6 +3235,7 @@ function muteGameAudio(fadeMs = 200) {
   for (const key in musicTracks) setMusic(key, 0, fadeMs);
 }
 function unmuteGameAudio() {
+  if (godEnding?.active) { muteGameAudio(0); return; }
   setRhythmVolume(minimapOpen ? 0 : 1);
   updateAmbience(state.current);
   updateMusic(state.current);
@@ -2880,15 +3248,19 @@ function resumeGame() {
   });
 }
 
+function isPauseBlocked() {
+  return endingExitRequested || (godEnding?.active ? godEnding.menuBlocked : !!nodes[state.current]?.noPause);
+}
+
 function pauseGame() {
-  if (menuTransitioning) return;
+  if (isPauseBlocked() || menuTransitioning) return;
   muteGameAudio(MENU_FADE_MS);
   return transitionMenuScreen(() => {
     continueBtn.style.display = '';
     continueBtn.classList.add('active');
-    continueImg.src = 'assets/menu-text/item-continue-active.png?v=2';
+    continueImg.src = window.UntorraI18n.asset('assets/menu-text/item-continue-active.png?v=2');
     titleScreen.classList.remove('hidden');
-    return continueBtn;
+    return titleScreen;
   });
 }
 
@@ -2900,17 +3272,21 @@ function startNewGame() {
     gameStarted = true;
     continueBtn.style.display = '';
     titleScreen.classList.add('hidden');
-    const transitionA = imgA.style.transition, transitionB = imgB.style.transition;
-    imgA.style.transition = 'none';
-    imgB.style.transition = 'none';
+    const transitionA = sceneFrame(imgA).style.transition, transitionB = sceneFrame(imgB).style.transition;
+    sceneFrame(imgA).style.transition = 'none';
+    sceneFrame(imgB).style.transition = 'none';
     try {
       render();
       await sceneReady;
       void imgA.offsetWidth;
     } finally {
-      imgA.style.transition = transitionA;
-      imgB.style.transition = transitionB;
+      sceneFrame(imgA).style.transition = transitionA;
+      sceneFrame(imgB).style.transition = transitionB;
     }
+  }, {
+    duration: NEW_GAME_FADE_MS,
+    easing: 'cubic-bezier(0.45, 0, 0.55, 1)',
+    onStart: () => playOneShot('new game.ogg'),
   });
 }
 
@@ -2927,6 +3303,8 @@ function playEndingFromStart() {
   const src = audioCtx.createBufferSource();
   src.buffer = t.source.buffer;
   src.loop = true;
+  src.loopStart = t.loopStart;
+  src.loopEnd = t.loopEnd;
   src.connect(t.gainNode);
   src.start(0);
   t.source = src;
@@ -2934,12 +3312,6 @@ function playEndingFromStart() {
   t.gainNode.gain.setValueAtTime(1, audioCtx.currentTime);
 }
 
-// Reaching the true end (final_13) opens the same menu screen instead of a
-// distinct scene — but "continue" makes no sense once the story's over, so
-// it's hidden (not just disabled) rather than reusing the normal Esc-pause
-// path, and the ending theme restarts from the beginning with no fade-in.
-// 2s of plain darkness and silence between final_12 and the ending menu —
-// no fades either side of that gap, nothing audible during it either.
 // Mobile browsers (iOS Safari especially) aggressively suspend the shared
 // AudioContext on backgrounding, screen lock, or plain inactivity, and only
 // a real user gesture can resume it. Previously the only resume() call in
@@ -2961,6 +3333,8 @@ function tryResumeAudio() {
 // (literals inlined at their playOneShot() call sites) — kept in sync by
 // hand with those call sites; see preloadAllAssets().
 const EXTRA_ONESHOT_FILES = [
+  ...Object.values(UI_SOUND_FILES),
+  'new game.ogg',
   'lever doesnt work.ogg', 'door open.ogg', 'door close.ogg', 'beep.ogg',
   'elevator open.ogg', 'wires succes.ogg', 'elevator working.ogg',
   'terminal note 1.ogg', 'terminal note 2.ogg', 'terminal note 3.ogg', 'terminal note 4.ogg'
@@ -2975,6 +3349,7 @@ const EXTRA_ONESHOT_FILES = [
 // filename, and warms the browser cache for all of them up front.
 function preloadAllAssets() {
   const imageUrls = new Set();
+  const videoUrls = new Set();
   const soundFiles = new Set(EXTRA_ONESHOT_FILES);
 
   const savedLever = state.leverOpen, savedGreen = state.circuitGreen;
@@ -2986,6 +3361,7 @@ function preloadAllAssets() {
         const node = nodes[key];
         if (node.image) imageUrls.add(resolve(node.image));
         if (node.blinkImage) imageUrls.add(resolve(node.blinkImage));
+        if (node.video) videoUrls.add(resolve(node.video));
         if (node.rhythm) node.rhythm.sounds.forEach(f => soundFiles.add(f));
         if (node.autoAdvance && node.autoAdvance.sound) soundFiles.add(node.autoAdvance.sound);
       }
@@ -3005,23 +3381,73 @@ function preloadAllAssets() {
   // SFX first: these decode into sfxBuffers, which is what makes a click
   // play instantly instead of paying a fetch+decode at press time.
   soundFiles.forEach(file => {
+    loadingProgress.register(sound(file));
     tasks.push(() => fetchDecodeAudio(sound(file), 2)
       .then(buffer => { sfxBuffers[file] = buffer; })
       .catch(err => console.warn('sfx failed to load:', file, err)));
   });
+  videoUrls.forEach(url => {
+    loadingProgress.register(url);
+    tasks.push(() => window.UntorraSceneMedia.preload(url));
+  });
   colliderPaths.forEach(path => {
+    loadingProgress.register(path);
     tasks.push(() => new Promise(res => ensureColliderLoaded(path, res)));
   });
   imageUrls.forEach(url => {
+    loadingProgress.register(url);
     tasks.push(() => new Promise(res => {
       const im = new Image();
       im.onload = res;
       im.onerror = res;
-      im.src = url;
+      loadingProgress.image(im, url);
     }));
   });
   preloadRegister(tasks.length);
   return runPooled(tasks, 8);
+}
+
+async function preloadMapBackground() {
+  const source = 'assets/minimap/rust.png?v=1';
+  const image = document.getElementById('minimap-rust');
+  try {
+    const blob = await loadingProgress.download(source, 'blob');
+    const url = URL.createObjectURL(blob);
+    try {
+      image.src = url;
+      await image.decode();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  } catch {
+    loadingProgress.image(image, source);
+    await image.decode();
+  }
+}
+
+function preloadInteractionAssets() {
+  const images = new Set([
+    ...Object.values(NAV_MARKER_ART).map(name => 'assets/nav/' + name + '.png?v=1'),
+    'assets/tablo-glow.png', 'assets/tablo-glow-triangle.png?v=2', 'assets/cables-glow-mask.png',
+    ...Object.values(MINIMAP_LINK_ART),
+    ...['current', 'left', 'unexplored'].map(status => 'assets/minimap/ring-' + status + '.png?v=1'),
+    ...['current', 'left'].map(status => 'assets/minimap/mask-' + status + '.png?v=3'),
+  ]);
+  for (const [id, node] of Object.entries(MINIMAP_NODES)) {
+    if (node.hint) continue;
+    const version = MINIMAP_LABEL_VERSION;
+    for (const status of ['active', 'passive']) images.add('assets/minimap/label-' + id + '-' + status + '.png?v=' + version);
+  }
+  return Promise.all([
+    ...[...images].map(source => preloadTrack(new Promise(resolve => {
+      const image = new Image();
+      minimapImgCache[source] = image;
+      loadingProgress.image(image, source);
+      image.decode().catch(() => {}).then(resolve);
+    }))),
+    preloadTrack(loadMinimapDither()),
+    preloadTrack(preloadMapBackground()),
+  ]);
 }
 
 // Menu chrome (background, logo, button labels, cursors) is small but each
@@ -3042,8 +3468,9 @@ const MENU_UI_IMAGES = [
   'assets/startup/publisher.png?v=1',
   'assets/startup/creator.png?v=1',
   ...Object.values(TUTORIAL_TEXT_IMAGES).map(label => label.src),
-  'assets/minimap/rust.png?v=1',
   'assets/menu-bg.png?v=3',
+  'assets/discord.png?v=1',
+  'assets/discord-hover.png?v=1',
   'assets/menu-text/title-untorra.png?v=8',
   'assets/menu-text/item-continue-inactive.png?v=2',
   'assets/menu-text/item-continue-active.png?v=2',
@@ -3051,18 +3478,26 @@ const MENU_UI_IMAGES = [
   'assets/menu-text/item-settings.png?v=1',
   'assets/menu-text/settings-back.png?v=1',
   'assets/menu-text/settings-volume.png?v=1',
-  'assets/menu-text/settings-postprocessing.png?v=1',
+  'assets/menu-text/settings-postprocessing.png?v=2',
+  'assets/menu-text/settings-language.png?v=1',
+  'assets/menu-text/language-english.png?v=2',
+  'assets/menu-text/language-russian.png?v=2',
   'assets/menu-text/item-credits.png?v=2',
-  'assets/menu-text/item-physical-ost.png?v=1',
-  'assets/menu-text/item-back.png?v=2',
-  'assets/menu-text/credits-matthew-swan.png?v=1',
-  'assets/menu-text/credits-matthew-swan-hover.png?v=1',
-  'assets/menu-text/credits-comma-2026.png?v=1',
-  'assets/menu-text/credits-special-thanks-to.png?v=1',
-  'assets/menu-text/credits-riley-w.png?v=1',
-  'assets/menu-text/credits-riley-w-hover.png?v=1',
-  'assets/menu-text/credits-line3.png?v=1',
-  'assets/menu-text/credits-line4.png?v=1',
+  'assets/menu-text/item-physical-ost.png?v=2',
+  'assets/menu-text/item-exit.png?v=1',
+  'assets/menu-text/item-back.png?v=3',
+  'assets/ui-text/credits-author.png?v=2',
+  'assets/ui-text/credits-author-hover.png?v=2',
+  'assets/ui-text/credits-year.png?v=2',
+  'assets/ui-text/credits-empyrean.png?v=3',
+  'assets/ui-text/credits-callback.png?v=3',
+  'assets/ui-text/credits-libby.png?v=1',
+  'assets/ui-text/credits-riley.png?v=3',
+  'assets/ui-text/credits-riley-hover.png?v=3',
+  'assets/ui-text/warning-title.png?v=3',
+  'assets/ui-text/warning-body.png?v=4',
+  'assets/ui-text/warning-continue.png?v=2',
+  'assets/ui-text/warning-symbol.png?v=1',
   'assets/cursors/passive-arrow.png',
   'assets/cursors/front.png',
   'assets/cursors/back.png',
@@ -3075,26 +3510,60 @@ function preloadMenuImages() {
   // '/'-delimited segment, which would mangle a trailing "?v=N" query
   // into "%3Fv%3DN". None of these filenames contain characters that
   // actually need encoding, so using the literal path is safe.
-  return Promise.all(MENU_UI_IMAGES.map(path => preloadTrack(new Promise(resolve => {
+  const sources = MENU_UI_IMAGES.map(path => window.UntorraI18n.asset(path));
+  for (const step of ['map', 'directions']) {
+    sources.push(window.UntorraI18n.language === 'ru'
+      ? 'assets/i18n/ru/tutorial/' + step + '-backplate.png?v=1'
+      : 'assets/tutorial/' + step + '-backplate.svg');
+  }
+  return Promise.all(sources.map(path => preloadTrack(new Promise(resolve => {
     const im = new Image();
     im.onload = resolve;
     im.onerror = resolve;
-    im.src = path;
+    loadingProgress.image(im, path);
   }))));
 }
 
 const ENDING_DARK_MS = 2000;
+function quitGame() {
+  if (typeof window.untorraDesktop?.quit === 'function') window.untorraDesktop.quit();
+  else window.close();
+}
+
+function finishGodEnding(result) {
+  if (!window.untorraDesktop?.quit || !['A', 'C'].includes(result?.outcome)) return openEndingMenu();
+  endingExitRequested = true;
+  gameStarted = false;
+  clearTimeout(endingMenuTimer);
+  stopAutoAdvance();
+  stopRhythm();
+  stopBlink();
+  stopTabloSequence();
+  autoAdvancing = true;
+  muteGameAudio(0);
+  document.getElementById('stage').inert = true;
+  setEndingCursorHidden(true);
+  fadeOverlay.style.transition = 'none';
+  fadeOverlay.classList.add('show');
+  quitGame();
+}
+
 function openEndingMenu() {
+  gameStarted = false;
   muteGameAudio(0); // instant — cancels/overrides whatever fade-out updateAmbience/updateMusic just scheduled at the top of this same render(), so nothing lingers audibly into the dark gap
-  setTimeout(() => {
+  clearTimeout(endingMenuTimer);
+  endingMenuTimer = setTimeout(() => {
     continueBtn.style.display = 'none';
     titleScreen.classList.remove('hidden');
     playEndingFromStart();
   }, ENDING_DARK_MS);
 }
 
-function init() {
-  const splashReady = playStartupSplash().catch(error => console.warn('Startup splash failed:', error));
+async function init() {
+  await window.UntorraUiLocalization.ready;
+  initStageBounds();
+  initUiScale();
+  const splashReady = playStartupSplash().catch(error => console.warn('Startup splash failed:', error)).then(() => showStartupWarning());
   try {
     const saved = localStorage.getItem(MASTER_VOLUME_STORE);
     if (saved !== null) setMasterVolume(saved);
@@ -3107,19 +3576,33 @@ function init() {
   const ambientReady = initAmbientTracks();
   const musicReady = initMusicTracks();
   const allAssetsReady = preloadAllAssets();
+  const interactionAssetsReady = preloadInteractionAssets();
+  window.UntorraButtonSounds.bind(document, playUiSound, { enabled: () => !menuTransitioning });
 
   document.addEventListener('visibilitychange', () => {
+    syncSceneMedia();
     if (document.visibilityState === 'visible') tryResumeAudio();
   });
   ['pointerdown', 'touchstart', 'keydown'].forEach(evt => {
-    document.addEventListener(evt, tryResumeAudio);
+    document.addEventListener(evt, () => { tryResumeAudio(); syncSceneMedia(); });
   });
 
   imgA = document.getElementById('img-a');
   imgB = document.getElementById('img-b');
   activeImg = imgA;
+  for (const image of [imgA, imgB]) {
+    sceneMediaLayers.set(image, new window.UntorraSceneMedia(image, () => document.hidden || menuFadingOut || minimapOpen || !titleScreen?.classList.contains('hidden') || (creditsScreen && !creditsScreen.classList.contains('hidden')) || (settingsScreen && !settingsScreen.classList.contains('hidden')) || !!godEnding?.active));
+  }
   hotspotLayer = document.getElementById('hotspot-layer');
-  tabloLayer = document.getElementById('tablo-layer');
+  const glowRoot = document.getElementById('tablo-layer');
+  for (const image of [imgA, imgB]) {
+    const layer = document.createElement('div');
+    layer.className = 'scene-glow-layer';
+    layer.dataset.image = image.id;
+    glowRoot.appendChild(layer);
+    sceneGlowLayers.set(image, layer);
+  }
+  tabloLayer = sceneGlowLayers.get(activeImg);
   colliderLayer = document.getElementById('collider-layer');
   fadeOverlay = document.getElementById('fade-overlay');
   sceneWrap = document.getElementById('scene-wrap');
@@ -3128,6 +3611,7 @@ function init() {
   colliderLayer.addEventListener('click', (e) => handleColliderClick(e.clientX, e.clientY));
   colliderLayer.addEventListener('mousemove', (e) => updateColliderCursor(e.clientX, e.clientY));
   colliderLayer.addEventListener('mouseleave', () => { colliderLayer.style.cursor = CURSOR_CSS.passive; });
+  initEndingCursor();
 
   let resizeTimer = null;
   window.addEventListener('resize', () => {
@@ -3140,12 +3624,13 @@ function init() {
   });
 
   titleScreen = document.getElementById('title-screen');
+  new MutationObserver(syncSceneMedia).observe(titleScreen, { attributes: true, attributeFilter: ['class'] });
   const menuReady = preloadMenuImages();
   // preloadTotal is now fully accumulated (every preload* call above ran
   // synchronously) — safe to draw the starting "0%" (or wherever a couple
   // of instant cache hits already put it) before anything else resolves.
   renderLoadingPercent();
-  finishStartup(splashReady, Promise.all([ambientReady, musicReady, allAssetsReady, menuReady]));
+  finishStartup(splashReady, Promise.all([ambientReady, musicReady, allAssetsReady, interactionAssetsReady, menuReady]));
   creditsScreen = document.getElementById('credits-screen');
   newGameBtn = document.getElementById('menu-newgame');
   continueBtn = document.getElementById('menu-continue');
@@ -3158,11 +3643,14 @@ function init() {
 
   CREDITS_LINKS.forEach(({ id, normal, hover }) => {
     const img = document.getElementById(id);
-    img.addEventListener('mouseenter', () => { img.src = hover; });
-    img.addEventListener('mouseleave', () => { img.src = normal; });
+    img.addEventListener('mouseenter', () => { img.src = window.UntorraI18n.asset(hover); });
+    img.addEventListener('mouseleave', () => { img.src = window.UntorraI18n.asset(normal); });
   });
 
   newGameBtn.addEventListener('click', startNewGame);
+  const exitButton = document.getElementById('menu-exit');
+  if (window.untorraDesktop?.quit) exitButton.addEventListener('click', quitGame);
+  else exitButton.style.display = 'none';
 
   continueBtn.addEventListener('click', () => {
     if (!gameStarted) return;
@@ -3197,19 +3685,27 @@ function init() {
   // Right button held = "where can I go from here"; the menu it would
   // normally raise is suppressed over the stage only.
   const stageEl = document.getElementById('stage');
+  godEnding = new window.UntorraEndingBridge({
+    stage: stageEl,
+    menu: titleScreen,
+    getSettings: () => {
+      const menuOpen = [titleScreen, creditsScreen, settingsScreen].some(screen => !screen.classList.contains('hidden'));
+      return { language: window.UntorraI18n.language, volume: masterVolume, menuOpen, paused: document.hidden || menuTransitioning || menuOpen };
+    },
+    onComplete: finishGodEnding,
+    onUiSound: playUiSound,
+  });
   stageEl.addEventListener('contextmenu', (e) => e.preventDefault());
   stageEl.addEventListener('mousedown', (e) => { if (e.button === 2) showNavMarkers(); });
   window.addEventListener('mouseup', (e) => { if (e.button === 2) hideNavMarkers(); });
   window.addEventListener('blur', hideNavMarkers);
 
   // e.code, not e.key — on a Cyrillic layout the same physical key types "ь"
-  document.addEventListener('keydown', (e) => {
-    if (e.code !== 'KeyM' || menuTransitioning) return;
-    if (minimapOpen) closeMinimap(); else openMinimap();
-  });
+  document.addEventListener('keydown', handleMinimapKeydown);
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (isPauseBlocked()) { e.preventDefault(); return; }
     if (menuTransitioning) return;
     if (!settingsScreen.classList.contains('hidden')) { closeSettings(); return; }
     if (!creditsScreen.classList.contains('hidden')) { closeCredits(); return; }

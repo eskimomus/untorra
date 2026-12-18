@@ -4,10 +4,12 @@
 (() => {
   'use strict';
   const IS_SAFARI = /Version\/[\d.]+.*Safari\//.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|FxiOS|Edg|OPR|OPiOS|Android/.test(navigator.userAgent);
+  const LOCAL_EFFECTS_CONTROLS = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) && new URLSearchParams(location.search).get('dev') === '1';
   const STORE = IS_SAFARI ? 'untorra-full-dither-safari' : 'untorra-full-dither-test';
   const MIX_STORE = 'untorra-full-dither-mix';
   const NOISE_STORE = 'untorra-screen-noise';
   const CRT_STORE = 'untorra-crt-scanlines';
+  const CRT_SPEED_STORE = 'untorra-crt-speed';
   const BLOOM_STORE = 'untorra-screen-bloom';
   const VIGNETTE_STORE = 'untorra-vignette-v1';
   const VIGNETTE_DEFAULTS = {
@@ -58,18 +60,19 @@
     mix: { label: 'микс дизеринга', aria: 'Микс дизеринга', store: MIX_STORE },
     noise: { label: 'анимированный шум', aria: 'Анимированный шум', store: NOISE_STORE },
     crt: { label: 'полосы CRT', aria: 'Полосы CRT', store: CRT_STORE },
+    crtSpeed: { label: 'скорость полос CRT', aria: 'Скорость полос CRT', store: CRT_SPEED_STORE, max: 500 },
     bloom: { label: 'блум', aria: 'Блум', store: BLOOM_STORE },
   };
   const vignetteFields = {
     vignette: { label: 'сила виньетки', aria: 'Сила виньетки' },
     vignetteSize: { label: 'размер виньетки', aria: 'Размер виньетки' },
   };
-  let enabled = !IS_SAFARI, mix = 0.32, noise = 0.38, crt = 0.1, bloom = 0.75;
+  let enabled = !IS_SAFARI, mix = 0.32, noise = 0.38, crt = 0.1, crtSpeed = 120, bloom = 0.75;
   let stage, filter, mixNode, controls, enabledInput, menuEnabledInput;
   let bloomHighlightsNode, bloomBlurNode;
   let scanlineLayer, noiseLayer, noiseTexture, pipelineKey = '';
   let indexedMapVisible = false;
-  let toast, toastTimer, currentScreen = null, vignettes = {};
+  let currentScreen = null, vignettes = {};
   const percent = value => Math.max(0, Math.min(100, Math.round(Number(value))));
 
   function componentTransfer(input, result, count, linear) {
@@ -114,6 +117,7 @@
     if (name === 'mix') return Math.round(mix * 100);
     if (name === 'noise') return Math.round(noise * 100);
     if (name === 'crt') return Math.round(crt * 100);
+    if (name === 'crtSpeed') return crtSpeed;
     if (name === 'bloom') return Math.round(bloom * 100);
     return vignetteValue()[name === 'vignette' ? 'strength' : 'size'];
   }
@@ -148,7 +152,7 @@
   }
   function setAmount(name, value, persist = false) {
     if (!Number.isFinite(Number(value))) return;
-    const amount = percent(value);
+    const amount = Math.max(0, Math.min(settings[name]?.max ?? 100, Math.round(Number(value))));
     if (name === 'mix') {
       mix = amount / 100;
       updateFilter();
@@ -159,6 +163,10 @@
       crt = amount / 100;
       scanlineLayer.style.opacity = String(crt);
       scanlineLayer.hidden = !enabled || crt === 0;
+    } else if (name === 'crtSpeed') {
+      crtSpeed = amount;
+      if (crtSpeed > 0) scanlineLayer.style.setProperty('--crt-drift-duration', (600 / crtSpeed) + 's');
+      scanlineLayer.style.setProperty('--crt-drift-play-state', crtSpeed === 0 ? 'paused' : 'running');
     } else if (name === 'bloom') {
       bloom = amount / 100;
       updateFilter();
@@ -207,25 +215,23 @@
     if (bloomBlurNode) bloomBlurNode.setAttribute('stdDeviation', String(2.2 * stage.clientWidth / 640));
     stage.classList.toggle('game-dither-enabled', enabled && (ditherActive || bloom > 0));
   }
-  function setEnabled(next, announce = false) {
+  function setEnabled(next, persist = false) {
     enabled = !!next;
     updateFilter();
     scanlineLayer.hidden = !enabled || crt === 0;
     syncControls(); syncNoise();
-    if (!announce) return;
+    if (!persist) return;
     try { localStorage.setItem(STORE, enabled ? '1' : '0'); } catch (_) {}
-    toast.textContent = `эффекты экрана: ${enabled ? 'вкл' : 'выкл'} · F8`;
-    toast.classList.add('show'); clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.classList.remove('show'), 1600);
   }
   function setControlsOpen(open) {
+    if (!controls) return;
     controls.hidden = !open;
     if (open) (enabled ? inputs.mix.slider : enabledInput).focus();
   }
   function rangeRow(name, config) {
     return `<label for="game-dither-${name}-slider">${config.label}</label>` +
-      `<div class="dither-mix-row"><input type="range" id="game-dither-${name}-slider" min="0" max="100" step="1" aria-label="${config.aria}">` +
-      `<input type="number" id="game-dither-${name}-number" min="0" max="100" step="1" aria-label="${config.aria} в процентах"><span>%</span></div>`;
+      `<div class="dither-mix-row"><input type="range" id="game-dither-${name}-slider" min="0" max="${config.max ?? 100}" step="1" aria-label="${config.aria}">` +
+      `<input type="number" id="game-dither-${name}-number" min="0" max="${config.max ?? 100}" step="1" aria-label="${config.aria} в процентах"><span>%</span></div>`;
   }
   function buildControls() {
     controls = document.createElement('section'); controls.id = 'game-dither-controls'; controls.hidden = true;
@@ -285,7 +291,6 @@
     filter.setAttribute('filterUnits', 'userSpaceOnUse'); filter.setAttribute('primitiveUnits', 'userSpaceOnUse');
     filter.setAttribute('color-interpolation-filters', 'sRGB'); filter.setAttribute('x', '0'); filter.setAttribute('y', '0');
     defs.appendChild(filter); svg.appendChild(defs); document.body.appendChild(svg);
-    toast = document.createElement('div'); toast.id = 'game-dither-toast'; toast.setAttribute('role', 'status'); document.body.appendChild(toast);
     try {
       const saved = JSON.parse(localStorage.getItem(VIGNETTE_STORE) || '{}');
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
@@ -294,13 +299,13 @@
         }
       }
     } catch (_) {}
-    buildControls();
+    if (LOCAL_EFFECTS_CONTROLS) buildControls();
     menuEnabledInput = document.getElementById('settings-postprocessing');
     if (menuEnabledInput) menuEnabledInput.addEventListener('change', () => setEnabled(menuEnabledInput.checked, true));
     document.addEventListener('untorra:screenchange', event => {
       currentScreen = event.detail;
       applyVignette(); syncControls();
-      for (const name of Object.keys(vignetteFields)) inputs[name].number.value = String(getValue(name));
+      if (controls) for (const name of Object.keys(vignetteFields)) inputs[name].number.value = String(getValue(name));
     });
     const resize = () => {
       const bounds = stage.getBoundingClientRect();
@@ -331,15 +336,18 @@
     else { try { const saved = localStorage.getItem(STORE); if (saved !== null) enabled = saved === '1'; } catch (_) {} }
     for (const [name, config] of Object.entries(settings)) {
       let value = getValue(name);
-      try { const saved = localStorage.getItem(config.store); if (saved !== null) value = saved; } catch (_) {}
+      if (name !== 'crtSpeed' || LOCAL_EFFECTS_CONTROLS) {
+        try { const saved = localStorage.getItem(config.store); if (saved !== null) value = saved; } catch (_) {}
+      }
       setAmount(name, value);
     }
     setEnabled(enabled);
     document.addEventListener('keydown', e => {
-      if (e.key === 'Escape' && !controls.hidden) { e.preventDefault(); e.stopImmediatePropagation(); setControlsOpen(false); return; }
+      if (e.key === 'Escape' && controls && !controls.hidden) { e.preventDefault(); e.stopImmediatePropagation(); setControlsOpen(false); return; }
       if (e.code !== 'F8' || e.repeat) return;
       e.preventDefault(); e.stopImmediatePropagation();
-      if (e.shiftKey) setControlsOpen(controls.hidden); else setEnabled(!enabled, true);
+      if (e.shiftKey) { if (LOCAL_EFFECTS_CONTROLS) setControlsOpen(controls.hidden); }
+      else setEnabled(!enabled, true);
     }, true);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

@@ -1,0 +1,105 @@
+{
+  "credits": {
+    "first": {
+      "inset": 6.009036144578314,
+      "height": 72.10843373493977,
+      "bottom": 78.11746987951807,
+      "rightPadding": 20.602409638554217
+    },
+    "second": {
+      "inset": 6.009036144578314,
+      "height": 72.10843373493977,
+      "bottom": 78.11746987951807,
+      "rightPadding": 22.319277108433734
+    },
+    "third": {
+      "inset": 5.150602409638554,
+      "height": 35.195783132530124,
+      "bottom": 40.346385542168676,
+      "rightPadding": 55.79819277108434
+    },
+    "author": {
+      "inset": 5.151,
+      "bottom": 21.4625,
+      "height": 16.3115
+    },
+    "back": {
+      "inset": 12.12,
+      "height": 16.968,
+      "bottom": 29.088,
+      "rightPadding": 0.0
+    },
+    "links": {
+      "riley": {
+        "left": 46.71656924728617,
+        "top": 0.0,
+        "width": 17.46987951807229,
+        "height": 29.78723404255319
+      }
+    },
+    "labelHeight": 24.037999999999997,
+    "backHeight": 33.936,
+    "nameGap": 6.800000000000001,
+    "firstTop": 114,
+    "secondTop": 215,
+    "thirdTop": 329,
+    "authorTop": 415
+  },
+  "warning": {
+    "titleTop": 111,
+    "titleHeight": 33.936,
+    "titleBottom": 136.452,
+    "title": {
+      "inset": 13.331999999999999,
+      "height": 12.12,
+      "bottom": 25.451999999999998,
+      "rightPadding": 0.0
+    },
+    "body": {
+      "inset": 5.652582159624413,
+      "height": 85.59624413145539,
+      "bottom": 91.24882629107981,
+      "rightPadding": 8.88262910798122
+    },
+    "bodyTop": 211,
+    "bodyWidth": 516,
+    "bodyOffset": 0.0,
+    "buttonTop": 377,
+    "buttonWidth": 188,
+    "buttonHeight": 38,
+    "buttonBorder": 1,
+    "buttonLabelHeight": 22.624000000000002
+  },
+  "settings": {
+    "language": {
+      "inset": 9.428571428571429,
+      "height": 8.571428571428571,
+      "bottom": 18.0,
+      "rightPadding": 0.0
+    },
+    "volume": {
+      "inset": 9.428571428571429,
+      "height": 12.0,
+      "bottom": 21.428571428571427,
+      "rightPadding": 0.0
+    },
+    "postprocessing": {
+      "inset": 6.0,
+      "height": 15.428571428571427,
+      "bottom": 21.428571428571427,
+      "rightPadding": 0.0
+    },
+    "en": {
+      "inset": 9.428571428571429,
+      "height": 8.571428571428571,
+      "bottom": 18.0,
+      "rightPadding": 0.0
+    },
+    "ru": {
+      "inset": 9.428571428571429,
+      "height": 8.571428571428571,
+      "bottom": 18.0,
+      "rightPadding": 0.0
+    }
+  }
+}

@@ -3,17 +3,20 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>untorra</title>
+<title>UNTORRA</title>
 <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
 <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
 <link rel="preload" as="image" href="assets/startup/publisher.png?v=1" fetchpriority="high">
 <link rel="preload" as="image" href="assets/startup/creator.png?v=1" fetchpriority="high">
-<link rel="stylesheet" href="style.css?v=81">
-<link rel="stylesheet" href="editor.css?v=12">
+<link rel="preload" as="image" href="assets/ui-text/warning-title.png?v=3" fetchpriority="high">
+<link rel="preload" as="image" href="assets/ui-text/warning-body.png?v=4" fetchpriority="high">
+<link rel="stylesheet" href="style.css?v=118">
+<script src="renders/ending-a-prototype/localization.js?v=9"></script>
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute;pointer-events:none">
+  <defs><filter id="menu-hover-orange" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 0.972549  0 0 0 0 0.682353  0 0 0 0 0.486275  0 0 0 1 0"/></filter></defs>
   <defs><filter id="nav-marker-sharp" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncA type="discrete" tableValues="0 1"/></feComponentTransfer></filter></defs>
 </svg>
 <div id="game">
@@ -32,7 +35,7 @@
     <div id="minimap" class="hidden">
       <img id="minimap-title" src="assets/menu-text/map.png?v=1" alt="map">
       <div id="minimap-view">
-        <div id="minimap-bg"><img id="minimap-rust" src="assets/minimap/rust.png?v=1" alt=""></div>
+        <div id="minimap-bg"><img id="minimap-rust" alt=""></div>
         <svg id="minimap-edges" viewBox="0 0 640 480" preserveAspectRatio="none"></svg>
         <div id="minimap-graph"></div>
       </div>
@@ -40,7 +43,7 @@
     </div>
 
     <div id="tutorial-hint" data-step="map" aria-live="polite" aria-atomic="true" aria-hidden="true">
-      <div class="tutorial-pill"></div><p><img class="tutorial-copy" src="assets/tutorial/map-text.png?v=1" alt="press M to open the map"></p>
+      <div class="tutorial-pill"></div><p><img class="tutorial-copy" src="assets/tutorial/map-text.png?v=2" alt="press M to open the map"></p>
     </div>
 
     <div id="fade-overlay"></div>
@@ -56,43 +59,84 @@
       </div>
     </div>
 
-    <div id="loading-indicator" class="hidden" hidden><div class="loading-row"><img class="menu-img" src="assets/menu-text/loading-word.png?v=1" alt="loading"><span class="loading-percent-slot" id="loading-percent-slot"></span></div></div>
+    <div id="loading-indicator" class="hidden" hidden>
+      <div class="loading-row">
+        <img class="menu-img" src="assets/menu-text/loading-word.png?v=1" alt="loading">
+        <span class="loading-percent-slot" id="loading-percent-slot"></span>
+      </div>
+      <span id="loading-bytes" dir="ltr"></span>
+    </div>
 
-    <div id="title-screen">
+    <div id="title-screen" tabindex="-1">
       <div class="menu-title"><img class="title-logo" src="assets/menu-text/title-untorra.png?v=8" alt="untorra"></div>
       <nav class="menu-list">
         <button id="menu-continue" class="menu-item"><img class="menu-img" src="assets/menu-text/item-continue-inactive.png?v=2" alt="continue"></button>
         <button id="menu-newgame" class="menu-item active"><img class="menu-img" src="assets/menu-text/item-newgame.png?v=2" alt="new game"></button>
         <button id="menu-settings" class="menu-item active"><img class="menu-img" src="assets/menu-text/item-settings.png?v=1" alt="settings"></button>
         <button id="menu-credits" class="menu-item active"><img class="menu-img" src="assets/menu-text/item-credits.png?v=2" alt="credits"></button>
-        <button id="menu-store" class="menu-item active"><img class="menu-img" src="assets/menu-text/item-physical-ost.png?v=1" alt="physical OST"></button>
+        <button id="menu-store" class="menu-item active"><img class="menu-img" src="assets/menu-text/item-physical-ost.png?v=2" alt="physical OST"></button>
+        <button id="menu-exit" type="button" class="menu-item active"><img class="menu-img" src="assets/menu-text/item-exit.png?v=1" alt="exit"></button>
       </nav>
+      <a id="menu-discord" class="menu-item active menu-social-link" href="https://discord.gg/MWzKV7F9hw" target="_blank" rel="noopener noreferrer" aria-label="Discord">
+        <img class="menu-img" src="assets/discord.png?v=1" width="267" height="200" alt="">
+        <img class="menu-img menu-social-hover" src="assets/discord-hover.png?v=1" width="267" height="200" alt="">
+      </a>
     </div>
 
     <section id="settings-screen" class="hidden" aria-label="settings" inert>
       <button id="settings-back" class="menu-item active"><img class="menu-img" src="assets/menu-text/settings-back.png?v=1" alt="< back"></button>
-      <label id="settings-volume-label" for="settings-volume"><img class="menu-img" src="assets/menu-text/settings-volume.png?v=1" alt="volume"></label>
-      <input id="settings-volume" type="range" min="0" max="100" step="1" value="100" aria-labelledby="settings-volume-label">
+      <div id="settings-language-row">
+        <img class="menu-img" src="assets/menu-text/settings-language.png?v=1" alt="language">
+        <div id="settings-language-options" role="group" aria-label="language">
+          <button type="button" class="menu-item active settings-language-choice" data-language-choice="en" aria-pressed="true" lang="en"><img class="menu-img" src="assets/menu-text/language-english.png?v=2" alt="english"></button>
+          <button type="button" class="menu-item active settings-language-choice" data-language-choice="ru" aria-pressed="false" lang="ru"><img class="menu-img" src="assets/menu-text/language-russian.png?v=2" alt="русский"></button>
+        </div>
+      </div>
+      <div id="settings-volume-row">
+        <label id="settings-volume-label" for="settings-volume"><img class="menu-img" src="assets/menu-text/settings-volume.png?v=1" alt="volume"></label>
+        <input id="settings-volume" type="range" min="0" max="100" step="1" value="100" aria-labelledby="settings-volume-label">
+      </div>
       <label id="settings-postprocessing-row" for="settings-postprocessing">
-        <img class="menu-img" src="assets/menu-text/settings-postprocessing.png?v=1" alt="post processing (f8)">
+        <img class="menu-img" src="assets/menu-text/settings-postprocessing.png?v=2" alt="post processing (f8)">
         <input id="settings-postprocessing" type="checkbox">
       </label>
     </section>
 
-    <div id="credits-screen" class="hidden" inert>
-      <button id="credits-back" class="menu-item active menu-title"><img class="menu-img" src="assets/menu-text/item-back.png?v=2" alt="< back"></button>
-      <div class="menu-list credits-body">
-        <div class="credits-line credits-name-line"><a class="credits-link" id="credits-link-swan" href="https://matt-swan.art" target="_blank" rel="noopener noreferrer"><img class="menu-img" id="credits-img-swan" src="assets/menu-text/credits-matthew-swan.png?v=1" alt="matthew swan"></a><img class="menu-img" src="assets/menu-text/credits-comma-2026.png?v=1" alt=", 2026"></div>
-        <div class="credits-line"><img class="menu-img" src="assets/menu-text/credits-special-thanks-to.png?v=1" alt="special thanks to"><a class="credits-link" id="credits-link-riley" href="https://www.instagram.com/withclosedeyes.png?igsi=em05aWdpNzhlYTFz" target="_blank" rel="noopener noreferrer"><img class="menu-img" id="credits-img-riley" src="assets/menu-text/credits-riley-w.png?v=1" alt="Riley W"></a></div>
-        <div class="credits-line"><img class="menu-img" src="assets/menu-text/credits-line3.png?v=1" alt="from Empyrean for the"></div>
-        <div class="credits-line"><img class="menu-img" src="assets/menu-text/credits-line4.png?v=1" alt="incredible physical artwork"></div>
+    <div id="credits-screen" class="hidden" aria-label="credits" inert>
+      <button id="credits-back" class="menu-item active menu-title"><img class="menu-img" src="assets/menu-text/item-back.png?v=3" alt="< back"></button>
+      <div id="credits-empyrean" class="credits-block">
+        <img class="credits-paragraph" src="assets/ui-text/credits-empyrean.png?v=3" alt="special thanks to Riley W from Empyrean for the incredible physical artwork and release of the OST on CD. if it wasn’t for you, this game wouldn't exist.">
+        <a class="credits-link credits-inline-link" id="credits-link-riley" href="https://www.instagram.com/withclosedeyes.png?igsi=em05aWdpNzhlYTFz" target="_blank" rel="noopener noreferrer"><img class="menu-img" id="credits-img-riley" src="assets/ui-text/credits-riley.png?v=3" alt="Riley W"></a>
+      </div>
+      <div id="credits-callback" class="credits-block">
+        <img class="credits-paragraph" src="assets/ui-text/credits-callback.png?v=3" alt="special thanks to ln404 and Oleg from Callback for publishing Untorra and helping to bring it to its final state. you guys made this game way better.">
+      </div>
+      <div id="credits-libby" class="credits-block">
+        <img class="credits-paragraph" src="assets/ui-text/credits-libby.png?v=1" alt="special thanks to Libby for help with translation and inspiration.">
+      </div>
+      <div class="credits-line credits-name-line">
+        <a class="credits-link" id="credits-link-swan" href="https://matt-swan.art" target="_blank" rel="noopener noreferrer"><img class="menu-img" id="credits-img-swan" src="assets/ui-text/credits-author.png?v=2" alt="matthew swan"></a><img class="menu-img" src="assets/ui-text/credits-year.png?v=2" alt=", 2026">
       </div>
     </div>
   </div>
   <div id="menu-fade-overlay" aria-hidden="true"></div>
+  <section id="startup-warning" role="alertdialog" aria-modal="true" aria-labelledby="warning-title" aria-describedby="warning-body" hidden inert>
+    <div class="startup-warning-content">
+    <div id="warning-symbol" aria-hidden="true"><img src="assets/ui-text/warning-symbol.png?v=1" alt=""></div>
+    <h1 id="warning-title"><img class="menu-img" src="assets/ui-text/warning-title.png?v=3" alt="epilepsy warning"></h1>
+    <p id="warning-body"><img class="credits-paragraph" src="assets/ui-text/warning-body.png?v=4" alt="this game contains flashing lights and rapidly changing visual patterns&#10;&#10;if you have epilepsy, or are sensitive to flashing lights, please do not play it"></p>
+    <button id="warning-continue" type="button" disabled><img class="menu-img" src="assets/ui-text/warning-continue.png?v=2" alt="continue"></button>
+    </div>
+  </section>
 </div>
-<script src="game.js?v=120"></script>
-<script src="editor.js?v=20"></script>
-<script src="game-dither.js?v=39"></script>
+<script src="localization-ui.js?v=16"></script>
+<script src="renders/ending-a-prototype/game-bridge.js?v=27"></script>
+<script src="asset-sizes.js?v=1"></script>
+<script src="loading-progress.js?v=1"></script>
+<script src="scene-media.js?v=4"></script>
+<script src="ui-button-sounds.js?v=4"></script>
+<script src="audio-loops.js?v=1"></script>
+<script src="game.js?v=157"></script>
+<script src="game-dither.js?v=demo-4"></script>
 </body>
 </html>
